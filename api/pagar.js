@@ -4,6 +4,7 @@ import { calcular } from './_lib/produtos.js';
 import { mpFetch, cpfValido, mensagemRecusa } from './_lib/mp.js';
 import { salvarRegistro, processarPedido, statusSimples, statusDetalhado, registrarStatus } from './_lib/pedido.js';
 import { agendarRecuperacao } from './_lib/recuperacao.js';
+import { ehReceitas, entregaPronta } from './_lib/receitas.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -16,12 +17,25 @@ export default async function handler(req, res) {
 
   const calc = calcular(String(b.produto || ''), Array.isArray(b.bumps) ? b.bumps : [], b.saida === true, String(b.avulso || ''));
   if (!calc) return res.status(400).json({ error: 'Produto inválido.' });
+  if (ehReceitas(b.produto) && !entregaPronta(b.produto, calc.bumps)) {
+    return res.status(503).json({ error: 'Checkout em configuração. Por favor, tente novamente mais tarde.' });
+  }
 
   const email = String(b.email || '').trim().toLowerCase();
   if (!EMAIL_RE.test(email) || email.length > 120) return res.status(400).json({ error: 'Confira o e-mail digitado.' });
   // Nome: o digitado no passo 1; se vazio, o do cartão. Limpo e com iniciais maiúsculas.
   const nomeBruto = String(b.nome || (b.card && b.card.nome) || '').replace(/[^\p{L}\s'.-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
   const nome = nomeBruto.toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, c) => a + c.toUpperCase());
+  let whatsapp = '';
+  if (ehReceitas(b.produto)) {
+    const n = String(b.whatsapp || '').replace(/\D/g, '');
+    if (!/^\d{10,11}$/.test(n)) return res.status(400).json({ error: 'Confira o WhatsApp com DDD.' });
+    whatsapp = `55${n}`;
+  }
+
+  // Mesma chave em retries de rede da mesma tentativa, evitando duplicar pedidos.
+  // A validação mantém o checkout FIRME compatível com os clientes antigos.
+  const tentativa = /^[a-f\d-]{36}$/i.test(String(b.tentativa || '')) ? String(b.tentativa) : randomUUID();
 
   const metodo = b.metodo === 'card' ? 'card' : 'pix';
   let parcelas = 1;
@@ -29,7 +43,7 @@ export default async function handler(req, res) {
     type: 'online',
     processing_mode: 'automatic',
     total_amount: calc.valor,
-    external_reference: `${b.produto}_${Date.now()}`,
+    external_reference: `${b.produto}_${tentativa}`,
     description: calc.itens.map((i) => i.nome).join(' + ').slice(0, 140),
     payer: { email, ...(nome ? { first_name: nome.split(' ')[0], ...(nome.includes(' ') ? { last_name: nome.split(' ').slice(1).join(' ') } : {}) } : {}) },
     transactions: { payments: [] },
@@ -57,7 +71,7 @@ export default async function handler(req, res) {
     });
   }
 
-  const { ok, status: http, data } = await mpFetch('/v1/orders', { method: 'POST', body: orderBody, idem: randomUUID() });
+  const { ok, status: http, data } = await mpFetch('/v1/orders', { method: 'POST', body: orderBody, idem: tentativa });
   if (!data?.id) {
     console.error('MP create order falhou', http, JSON.stringify(data));
     const detalhe = JSON.stringify(data?.errors || data?.message || '');
@@ -74,7 +88,7 @@ export default async function handler(req, res) {
   // iOS / navegador do Instagram nem sempre grava o cookie _fbc: reconstrói a partir do fbclid.
   const fbcFinal = b.fbc || (atrib.fbclid ? `fb.1.${Date.now()}.${atrib.fbclid}` : '');
   const reg = {
-    atrib,
+    atrib, whatsapp,
     produto: String(b.produto), avulso: calc.avulso ? calc.avulso.id : '', email, nome, flags: calc.flags, bumps: calc.bumps, itens: calc.itens, valor: calc.valor, metodo, parcelas, desconto: calc.saida ? 'saida10' : '',
     fbp: b.fbp || '', fbc: fbcFinal, ip: fwd, ua: String(req.headers['user-agent'] || '').slice(0, 250),
     url: String(req.headers.referer || '').slice(0, 250),

@@ -1,5 +1,7 @@
 {
   "rewrites": [
+    { "source": "/receitas/essencial", "destination": "/receitas.html" },
+    { "source": "/receitas/premium", "destination": "/receitas.html" },
     { "source": "/firme", "destination": "/index.html" },
     { "source": "/firme/:item", "destination": "/index.html" }
   ],

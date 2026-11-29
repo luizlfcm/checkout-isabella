@@ -1,0 +1,122 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PRODUTOS, calcular } from '../api/_lib/produtos.js';
+import { ARQUIVOS, arquivosDaCompra, entregaPronta, tokenArquivo, decodificarToken, assinarUrlR2 } from '../api/_lib/receitas.js';
+import pagar from '../api/pagar.js';
+import webhook from '../api/mp-webhook.js';
+
+const keep = (keys) => Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+const restore = (old) => Object.entries(old).forEach(([k, v]) => (v == null ? delete process.env[k] : process.env[k] = v));
+
+test('preços são fixados no servidor e não no navegador', () => {
+  assert.equal(PRODUTOS.receitas_essencial.preco, 19.99);
+  assert.equal(PRODUTOS.receitas_premium.preco, 29.90);
+  assert.equal(calcular('receitas_essencial', []).centavos, 1999);
+  assert.equal(calcular('receitas_premium', []).centavos, 2990);
+  assert.equal(calcular('receitas_essencial', ['combo_air_sobremesas']).centavos, 3289);
+  assert.equal(calcular('receitas_premium', ['combo_air_sobremesas']).centavos, 4280);
+  assert.equal(calcular('não-existe'), null);
+});
+
+test('combo não permite cobrar duas vezes os extras individuais', () => {
+  const lista = calcular('receitas_essencial', ['airfryer_60', 'sobremesas_60', 'combo_air_sobremesas']);
+  assert.deepEqual(lista.bumps, ['combo_air_sobremesas']);
+  assert.equal(lista.centavos, 3289);
+});
+
+test('planos e bumps liberam apenas os PDFs comprados', () => {
+  assert.deepEqual(arquivosDaCompra('receitas_essencial').map((a) => a.slug), ['receitas150', 'substituicoes', 'lista']);
+  assert.deepEqual(arquivosDaCompra('receitas_premium').map((a) => a.slug), ['receitas150', 'substituicoes', 'lista', 'planner', 'marmitas', 'lanches']);
+  const combo = arquivosDaCompra('receitas_premium', ['combo_air_sobremesas']);
+  assert.equal(combo.length, 8);
+  assert.equal(new Set(combo.map((a) => a.slug)).size, 8);
+  assert.deepEqual(arquivosDaCompra('firme'), []);
+});
+
+test('checkout não aceita pagamentos sem entrega integralmente configurada', () => {
+  const keys = ['RECEITAS_ATIVAS', 'RECEITAS_DOWNLOAD_SECRET', 'R2_KEY_RECEITAS_150', 'R2_KEY_SUBSTITUICOES', 'R2_KEY_LISTA', 'R2_KEY_PLANNER', 'R2_KEY_MARMITAS', 'R2_KEY_LANCHES', ...Object.values(ARQUIVOS).map((f) => f.env),
+    'MP_ACCESS_TOKEN', 'MP_PUBLIC_KEY', 'MP_WEBHOOK_SECRET', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'RESEND_API_KEY', 'R2_ACCOUNT_ID', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'CHECKOUT_URL', 'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE'];
+  const old = keep(keys);
+  try {
+    for (const k of keys) process.env[k] = 'configurado';
+    process.env.CHECKOUT_URL = 'https://checkout.exemplo.com.br';
+    process.env.EVOLUTION_API_URL = 'https://evolution.exemplo.com.br';
+    process.env.R2_ACCOUNT_ID = 'a'.repeat(32);
+    process.env.R2_BUCKET = 'guias-privados';
+    process.env.RECEITAS_ATIVAS = '0';
+    process.env.RECEITAS_DOWNLOAD_SECRET = 'x'.repeat(64);
+    assert.equal(entregaPronta('receitas_essencial'), false);
+    process.env.RECEITAS_ATIVAS = '1';
+    assert.equal(entregaPronta('receitas_essencial'), true);
+    assert.equal(entregaPronta('receitas_premium'), true);
+    assert.equal(entregaPronta('receitas_premium', ['combo_air_sobremesas']), true);
+    process.env.EVOLUTION_API_URL = 'http://servidor-inseguro.local';
+    assert.equal(entregaPronta('receitas_essencial'), false);
+    process.env.EVOLUTION_API_URL = 'https://evolution.exemplo.com.br';
+    delete process.env.R2_KEY_MARMITAS;
+    assert.equal(entregaPronta('receitas_premium'), false);
+    assert.equal(entregaPronta('receitas_essencial'), true);
+  } finally { restore(old); }
+});
+
+test('link de download é assinado e alteração de produto é rejeitada', () => {
+  const old = process.env.RECEITAS_DOWNLOAD_SECRET;
+  try {
+    process.env.RECEITAS_DOWNLOAD_SECRET = 'abcdef0123456789abcdef0123456789abcdef';
+    const token = tokenArquivo('ORD01HRYFWNYRE1MR1E60MW3X0T2P', 'marmitas');
+    assert.deepEqual(decodificarToken(token), { id: 'ORD01HRYFWNYRE1MR1E60MW3X0T2P', slug: 'marmitas' });
+    assert.equal(decodificarToken(token.replace(/.$/, '0')), null);
+    assert.equal(tokenArquivo('invalid id', 'marmitas'), '');
+    assert.equal(tokenArquivo('ORD01HRYFWNYRE1MR1E60MW3X0T2P', 'desconhecido'), '');
+  } finally { if (old == null) delete process.env.RECEITAS_DOWNLOAD_SECRET; else process.env.RECEITAS_DOWNLOAD_SECRET = old; }
+});
+
+test('R2 assina URL apenas temporária e para arquivo previsto no catálogo', () => {
+  const keys = ['R2_ACCOUNT_ID', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_KEY_RECEITAS_150'];
+  const old = keep(keys);
+  try {
+    Object.assign(process.env, { R2_ACCOUNT_ID: 'a'.repeat(32), R2_BUCKET: 'guias-privados', R2_ACCESS_KEY_ID: 'IDTESTE', R2_SECRET_ACCESS_KEY: 'SEGREDO_DE_TESTE', R2_KEY_RECEITAS_150: 'ebooks/150 receitas.pdf' });
+    const url = new URL(assinarUrlR2('receitas150', new Date('2026-11-29T20:00:00Z')));
+    assert.equal(url.hostname, `${'a'.repeat(32)}.r2.cloudflarestorage.com`);
+    assert.equal(url.pathname, '/guias-privados/ebooks/150%20receitas.pdf');
+    assert.equal(url.searchParams.get('X-Amz-Expires'), '600');
+    assert.equal(url.searchParams.get('X-Amz-Date'), '20261129T200000Z');
+    assert.match(url.searchParams.get('X-Amz-Signature'), /^[a-f\d]{64}$/);
+    assert.throws(() => assinarUrlR2('outro'), /Arquivo desconhecido/);
+  } finally { restore(old); }
+});
+
+test('API de pagamentos recusa venda de receitas sem entrega pronta', async () => {
+  const old = keep(['MP_ACCESS_TOKEN', 'KV_REST_API_URL', 'RECEITAS_ATIVAS']);
+  try {
+    process.env.MP_ACCESS_TOKEN = 'teste'; process.env.KV_REST_API_URL = 'https://redis.example'; process.env.RECEITAS_ATIVAS = '0';
+    let http = 0, response;
+    const res = { status(n) { http = n; return this; }, json(b) { response = b; return this; } };
+    await pagar({ method: 'POST', body: { produto: 'receitas_essencial', email: 'test@example.com' } }, res);
+    assert.equal(http, 503);
+    assert.match(response.error, /configuração/);
+  } finally { restore(old); }
+});
+
+test('webhook com assinatura inválida é recusado por padrão', async () => {
+  const old = process.env.MP_WEBHOOK_STRICT;
+  try {
+    delete process.env.MP_WEBHOOK_STRICT;
+    let http = 0;
+    const res = { status(n) { http = n; return this; }, json() { return this; } };
+    await webhook({ method: 'POST', body: { data: { id: 'ORD01HRYFWNYRE1MR1E60MW3X0T2P' } }, headers: {}, query: {} }, res);
+    assert.equal(http, 401);
+  } finally { if (old == null) delete process.env.MP_WEBHOOK_STRICT; else process.env.MP_WEBHOOK_STRICT = old; }
+});
+
+test('rotas novas mantêm /firme e layout informa corretamente o recebedor do Pix', () => {
+  const v = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
+  assert.ok(v.rewrites.some((x) => x.source === '/firme'));
+  assert.ok(v.rewrites.some((x) => x.source === '/receitas/essencial'));
+  assert.ok(v.rewrites.some((x) => x.source === '/receitas/premium'));
+  const html = readFileSync(new URL('../receitas.html', import.meta.url), 'utf8');
+  assert.match(html, /53\.168\.292 LUIZ FELIPE CORREA MIRANDA/);
+  assert.match(html, /responsável financeiro pela.*Pulso Saúde em Movimento/);
+  assert.match(html, /Mercado Pago/);
+});

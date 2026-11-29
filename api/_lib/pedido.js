@@ -9,6 +9,7 @@ import { PRODUTOS, calcular, envId } from './produtos.js';
 import { notificarDashboard, notificarStatus } from './dashboard.js';
 import { enviarEntrega, enviarReembolso } from './email.js';
 import { cancelarRecuperacao } from './recuperacao.js';
+import { ehReceitas, definirAcessoReceitas, enviarWhatsAppReceitas } from './receitas.js';
 
 const APROVADO = ['processed', 'accredited'];
 const REEMBOLSO = ['refunded', 'charged_back', 'chargeback']; // reembolso parcial NÃO remove acesso
@@ -139,7 +140,8 @@ export async function processarPedido(orderId) {
   await registrarStatus(orderId, reg, statusDetalhado(order), order?.transactions?.payments?.[0]?.status_detail);
 
   if (status === 'aprovado') {
-    await definirAcessos(reg.email, reg.flags, true, orderId); // grava em public.acessos (se falhar, lança erro e o Mercado Pago/polling tentam de novo)
+    if (ehReceitas(reg.produto)) await definirAcessoReceitas(orderId, reg, true);
+    else await definirAcessos(reg.email, reg.flags, true, orderId); // Programa FIRME
     const primeira = await cmd(['SET', `chk_paid:${orderId}`, '1', 'NX', 'EX', String(60 * 60 * 24 * 90)]);
     console.log('pedido: aprovado, acesso liberado', { orderId, produto: reg.produto, flags: reg.flags, primeiraConfirmacao: !!primeira });
     // Links avulsos (compra de dentro do app, de quem já é aluno) não vão para a API de Conversões da Meta, para não distorcer a otimização dos anúncios (CAPI_AVULSOS=1 liga).
@@ -153,14 +155,25 @@ export async function processarPedido(orderId) {
     const mailTrava = await cmd(['SET', `chk_mail:${orderId}`, '1', 'NX', 'EX', String(60 * 60 * 24 * 90)]);
     if (mailTrava) {
       try {
-        const r = await enviarEntrega(reg);
+        const r = await enviarEntrega(reg, orderId);
         console.log('pedido: e-mail de entrega', { orderId, enviado: r.enviado, motivo: r.motivo });
         if (!r.enviado) await cmd(['DEL', `chk_mail:${orderId}`]);
       } catch (e) { console.error('email entrega', e); await cmd(['DEL', `chk_mail:${orderId}`]).catch(() => {}); }
     }
+    if (ehReceitas(reg.produto)) {
+      const waTrava = await cmd(['SET', `chk_wa:${orderId}`, '1', 'NX', 'EX', String(60 * 60 * 24 * 90)]);
+      if (waTrava) {
+        try {
+          const r = await enviarWhatsAppReceitas(reg, orderId);
+          if (!r.enviado) await cmd(['DEL', `chk_wa:${orderId}`]);
+          console.log('pedido: envio WhatsApp', { orderId, enviado: r.enviado, motivo: r.motivo });
+        } catch (e) { console.error('WhatsApp de entrega', e?.message); await cmd(['DEL', `chk_wa:${orderId}`]).catch(() => {}); }
+      }
+    }
     await avisarDashboard('PURCHASE_APPROVED', orderId, reg, `chk_dash:${orderId}`);
   } else if (status === 'reembolsado') {
-    await definirAcessos(reg.email, reg.flags, false, orderId);
+    if (ehReceitas(reg.produto)) await definirAcessoReceitas(orderId, reg, false);
+    else await definirAcessos(reg.email, reg.flags, false, orderId);
     console.log('pedido: reembolsado, acesso removido', { orderId, produto: reg.produto });
     const trava = await cmd(['SET', `chk_refmail:${orderId}`, '1', 'NX', 'EX', String(60 * 60 * 24 * 90)]);
     if (trava) {

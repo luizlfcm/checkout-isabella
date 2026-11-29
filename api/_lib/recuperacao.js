@@ -4,6 +4,7 @@
 // Os e-mails são agendados no próprio Resend (scheduled_at) e cancelados quando o pagamento chega.
 import { cmd } from './redis.js';
 import { enviarRecuperacao } from './email.js';
+import { ehReceitas } from './receitas.js';
 
 const MIN = 60 * 1000;
 const ligada = () => process.env.RECUPERACAO !== '0';
@@ -14,6 +15,9 @@ const TTL = String(60 * 60 * 24 * 4);
 
 // situacao: 'pix' (com o código copia e cola) ou 'cartao' (recusado). Uma sequência por e-mail+produto.
 export async function agendarRecuperacao(reg, situacao, pix = '') {
+  // Os textos atuais de recuperação descrevem o aplicativo FIRME.
+  // Não enviar mensagens erradas aos compradores dos PDFs durante a nova estreia.
+  if (ehReceitas(reg.produto)) return;
   if (!ligada()) return;
   try {
     if (await cmd(['GET', chaveParar(reg.email)])) return;

@@ -3,6 +3,7 @@
 import { createHash } from 'crypto';
 import { PRODUTOS } from './produtos.js';
 import { tokenDownload, PDFS_POR_ACESSO } from './entrega.js';
+import { ehReceitas, arquivosDaCompra, linkArquivo } from './receitas.js';
 
 const BASE = (process.env.CHECKOUT_URL || 'https://pagamento.isabellabianchi.com.br').replace(/\/$/, '');
 const APP = () => (process.env.APP_URL || 'https://programafirme.isabellabianchi.com.br').replace(/\/$/, '');
@@ -52,7 +53,33 @@ function nomesComprados(reg) {
   return [p.nome, ...p.bumps.filter((b) => (reg.bumps || []).includes(b.id)).map((b) => b.nome)];
 }
 
-export async function enviarEntrega(reg) {
+function molduraReceitas(titulo, miolo) {
+  return `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><body style="margin:0;background:#fff8ec;font-family:Arial,sans-serif;color:#071c36">
+  <table width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:24px 12px">
+  <table width="540" cellspacing="0" cellpadding="0" style="width:100%;max-width:540px;background:white;border-radius:18px;overflow:hidden;border:1px solid #e6e1d5">
+  <tr><td style="background:#071c36;color:white;padding:24px;font-size:15px;letter-spacing:1px">PULSO · ISABELLA BIANCHI</td></tr>
+  <tr><td style="padding:28px 24px"><h1 style="margin:0 0 16px;color:#071c36;font-size:24px">${esc(titulo)}</h1><div style="font-size:16px;line-height:1.6">${miolo}</div></td></tr>
+  <tr><td style="padding:18px 24px;background:#f8f5ed;font-size:13px;line-height:1.6;color:#4b5563">7 dias de garantia. Suporte: <a href="mailto:suporte@isabellabianchi.com.br" style="color:#071c36">suporte@isabellabianchi.com.br</a><br>Pagamento processado pelo Mercado Pago em nome do responsável financeiro pela Pulso Saúde em Movimento.</td></tr>
+  </table></td></tr></table></body></html>`;
+}
+
+async function enviarEntregaReceitas(reg, orderId) {
+  const links = arquivosDaCompra(reg.produto, reg.bumps).map((a) => [a.nome, linkArquivo(orderId, a.slug)]);
+  if (!orderId || links.some((a) => !a[1])) return { enviado: false, motivo: 'links de entrega incompletos' };
+  const primeiro = primeiroNome(reg.nome);
+  const titulo = reg.produto === 'receitas_premium' ? '150 Almoços Fitness Premium' : '150 Almoços Fitness Essencial';
+  const lista = links.map(([nome, url]) => `<li style="padding:5px 0"><a href="${esc(url)}" style="color:#176b46;font-weight:bold">${esc(nome)}</a></li>`).join('');
+  const miolo = `<p>Olá${primeiro ? ', ' + esc(primeiro) : ''}! Seu pagamento foi confirmado. Obrigada por escolher o <b>${esc(titulo)}</b>.</p>
+  <p>Seus materiais digitais estão disponíveis nos links abaixo:</p><ul style="padding-left:22px">${lista}</ul>
+  <p>Você pode guardar este e-mail e baixar seus guias quando precisar, pelo celular ou computador.</p>
+  <p style="font-size:14px;color:#536171">O conteúdo é digital (PDF), não são marmitas prontas. Também enviaremos os links para o WhatsApp informado no pagamento.</p>
+  <p style="font-size:13px">Dúvidas ou garantia de 7 dias? Responda este e-mail ou escreva para <a href="mailto:suporte@isabellabianchi.com.br">suporte@isabellabianchi.com.br</a>.</p>`;
+  const plain = `Olá${primeiro ? ', '+primeiro : ''}! Seu pagamento de ${titulo} foi confirmado.\n\nSeus materiais em PDF:\n${links.map(([a,b]) => `${a}: ${b}`).join('\n')}\n\nSuporte e garantia de 7 dias: suporte@isabellabianchi.com.br`;
+  return resend(reg.email, `${titulo} — seus materiais estão aqui`, molduraReceitas('Sua compra foi confirmada!', miolo), plain);
+}
+
+export async function enviarEntrega(reg, orderId = '') {
+  if (ehReceitas(reg.produto)) return enviarEntregaReceitas(reg, orderId);
   const p = PRODUTOS[reg.produto];
   if (!p) return { enviado: false, motivo: 'produto desconhecido' };
   const comprados = nomesComprados(reg);
@@ -102,6 +129,11 @@ ${botao(`${APP()}/login`, 'Entrar no aplicativo')}${proximo}${ciclo}${listaPdf}
 }
 
 export async function enviarReembolso(reg) {
+  if (ehReceitas(reg.produto)) {
+    const titulo = reg.produto === 'receitas_premium' ? '150 Almoços Fitness Premium' : '150 Almoços Fitness Essencial';
+    const miolo = `<p>O reembolso do seu pedido de <b>${esc(titulo)}</b> foi registrado. Os links de acesso deste pedido foram desativados.</p><p>Se precisar de ajuda, escreva para <a href="mailto:suporte@isabellabianchi.com.br">suporte@isabellabianchi.com.br</a>.</p>`;
+    return resend(reg.email, `Reembolso registrado — ${titulo}`, molduraReceitas('Reembolso registrado', miolo), `O reembolso do seu pedido de ${titulo} foi registrado. Suporte: suporte@isabellabianchi.com.br`);
+  }
   const p = PRODUTOS[reg.produto];
   if (!p) return { enviado: false, motivo: 'produto desconhecido' };
   const nome = primeiroNome(reg.nome);

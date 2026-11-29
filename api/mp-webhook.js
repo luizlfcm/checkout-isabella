@@ -5,11 +5,8 @@ import { processarPedido } from './_lib/pedido.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
-  // MP_WEBHOOK_STRICT=1 → rejeita avisos sem assinatura válida (modo rígido).
-  // Padrão: a assinatura é verificada e registrada no log, mas o aviso é processado
-  // mesmo assim, porque quem decide a liberação é a consulta direta ao pedido na
-  // API do Mercado Pago (com nosso token) — um aviso falso não libera nada.
-  const estrito = process.env.MP_WEBHOOK_STRICT === '1';
+  // Assinatura obrigatória por padrão; MP_WEBHOOK_STRICT=0 só em diagnóstico local.
+  const estrito = process.env.MP_WEBHOOK_STRICT !== '0';
 
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const dataId = req.query['data.id'] || body?.data?.id || '';

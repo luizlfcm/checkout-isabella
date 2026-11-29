@@ -1,5 +1,6 @@
 // Dados públicos que o navegador precisa (Public Key NÃO é segredo).
 import { PRODUTOS, precoItem, precoTeste, envId } from './_lib/produtos.js';
+import { ehReceitas, entregaPronta } from './_lib/receitas.js';
 
 export default async function handler(req, res) {
   const id = String(req.query.p || '');
@@ -12,6 +13,7 @@ export default async function handler(req, res) {
     whatsapp: String(process.env.WHATSAPP || process.env.NEXT_PUBLIC_WHATSAPP || '').replace(/\D/g, ''),
     contato: process.env.CONTATO_EMAIL || 'contato@isabellabianchi.com.br',
     garantiaDias: Math.max(7, parseInt(process.env.GARANTIA_DIAS || '7', 10) || 7),
+    checkoutAtivo: !ehReceitas(id) || entregaPronta(id),
   };
   const iid = String(req.query.i || '');
   if (iid) {
@@ -27,6 +29,7 @@ export default async function handler(req, res) {
   const b2 = String(req.query.b2 || '').toLowerCase() === 'airfryer' ? 'airfryer' : 'cozinha';
   const bumps = p.bumps
     .filter((b) => b.grupo !== 'b2' || b.quando === b2)
+    .filter((b) => !ehReceitas(id) || process.env.RECEITAS_ATIVAS !== '1' || entregaPronta(id, [b.id]))
     .map((b) => ({ id: b.id, nome: b.nome, preco: precoItem(b.preco), de: b.de || 0, imagem: b.imagem, desc: b.desc, cta: b.cta }));
   res.status(200).json({
     ...comum,

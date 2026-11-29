@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#071C36">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="description" content="Finalize seu pedido de 150 Almoços Fitness com Pix ou cartão de crédito pelo Mercado Pago.">
+  <title>Finalizar compra · 150 Almoços Fitness</title>
+  <link rel="icon" href="/img/receitas/pulso-logo.png">
+  <link rel="preconnect" href="https://sdk.mercadopago.com" crossorigin>
+  <link rel="stylesheet" href="/receitas.css">
+  <script src="https://sdk.mercadopago.com/js/v2" defer></script>
+  <script src="/receitas.js" defer></script>
+</head>
+<body>
+  <header class="secure-bar">
+    <div class="bar-inner">
+      <div class="brand"><img src="/img/receitas/pulso-logo.png" alt="Pulso Saúde em Movimento" width="96" height="30"><span><small>por Isabella Bianchi</small></span></div>
+      <span class="secure-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg> Checkout protegido</span>
+    </div>
+  </header>
+
+  <section class="hero" aria-label="Apresentação da compra">
+    <div class="hero-inner">
+      <span class="hero-tag">FALTA SÓ UM PASSO</span>
+      <h1>Seu próximo almoço pode ser mais <em>prático.</em></h1>
+      <p>Confirme seus dados, escolha como pagar e receba seus guias digitais.</p>
+    </div>
+  </section>
+
+  <div class="steps-strip" aria-label="Etapas da compra">
+    <span><b>1</b> Confira</span><i></i><span><b>2</b> Pague</span><i></i><span><b>3</b> Receba</span>
+  </div>
+
+  <div class="page-width">
+    <div id="page-error" class="page-error" role="alert" hidden></div>
+    <div id="loading" class="loading">Preparando seu pedido com segurança…</div>
+
+    <main id="checkout" class="checkout" hidden>
+      <div id="checkout-form">
+        <section class="purchase-card" aria-labelledby="order-title">
+          <div class="section-head"><span class="eyebrow">SEU PEDIDO</span><span class="secure-mini">🔒 Compra protegida</span></div>
+          <div class="purchase-product">
+            <img id="product-img" src="/img/receitas/guia-cover.webp" alt="Capa do guia 150 Almoços Fitness" width="116" height="150">
+            <div class="product-body">
+              <span id="plan-chip" class="plan-chip">ESSENCIAL</span>
+              <h2 id="order-title">150 Almoços Fitness</h2>
+              <p>Conteúdo digital em PDF · Acesso vitalício</p>
+              <strong class="product-price" id="product-price">R$ 19,99</strong>
+            </div>
+          </div>
+          <div class="inclusions" id="inclusions"></div>
+          <div class="author-note"><img src="/img/receitas/isabella-portrait.webp" alt="Isabella Bianchi" loading="lazy" width="44" height="44"><span>Conteúdo da <strong>nutricionista Isabella Bianchi</strong>, com receitas para almoço e janta.</span></div>
+        </section>
+
+        <section class="form-card" aria-labelledby="personal-title">
+          <div class="section-number">01</div>
+          <div class="section-header"><h2 id="personal-title">Seus dados</h2><p>Para receber os materiais após a confirmação do pagamento.</p></div>
+          <div class="form-grid">
+            <label class="field-label" for="buyer-name">Nome completo
+              <input id="buyer-name" type="text" autocomplete="name" maxlength="65" placeholder="Como podemos chamar você?" required>
+            </label>
+            <label class="field-label" for="buyer-email">E-mail de entrega
+              <input id="buyer-email" type="email" autocomplete="email" inputmode="email" maxlength="120" placeholder="seunome@email.com" required>
+              <span class="field-help">Confira o endereço: você receberá os PDFs aqui.</span>
+            </label>
+            <label class="field-label" for="buyer-phone">WhatsApp com DDD
+              <input id="buyer-phone" type="tel" autocomplete="tel-national" inputmode="tel" maxlength="16" placeholder="(21) 99999-9999" required>
+              <span class="field-help">Usado para entregar os materiais e avisos do pedido.</span>
+            </label>
+          </div>
+        </section>
+
+        <section class="form-card payment-card" aria-labelledby="payment-title">
+          <div class="section-number">02</div>
+          <div class="section-header"><h2 id="payment-title">Escolha como pagar</h2><p>Transação processada pelo Mercado Pago, sem sair desta página.</p></div>
+          <div class="payment-options" role="group" aria-label="Forma de pagamento">
+            <button type="button" id="method-pix" class="payment-option selected" aria-pressed="true"><span class="method-icon">◇</span><span><strong>Pix</strong><small>Pagamento à vista</small></span><span class="radio-dot"></span></button>
+            <button type="button" id="method-card" class="payment-option" aria-pressed="false"><span class="method-icon">▤</span><span><strong>Cartão de crédito</strong><small>Pagamento pela internet</small></span><span class="radio-dot"></span></button>
+          </div>
+
+          <div id="pix-explanation" class="method-info">✓ Pix rápido, com QR Code e Copia e Cola. Você receberá os materiais após a confirmação do pagamento.</div>
+
+          <div id="card-fields" class="card-fields" hidden>
+            <p class="card-note">Os dados do cartão são digitados nos campos protegidos do Mercado Pago.</p>
+            <label class="field-label">Número do cartão<div class="mp-field" id="mp-number"></div></label>
+            <div class="two-cols">
+              <label class="field-label">Validade<div class="mp-field" id="mp-expiry"></div></label>
+              <label class="field-label">Código de segurança<div class="mp-field" id="mp-cvv"></div></label>
+            </div>
+            <label class="field-label" for="card-name">Nome impresso no cartão<input id="card-name" type="text" autocomplete="cc-name" placeholder="NOME SOBRENOME"></label>
+            <label class="field-label" for="card-cpf">CPF do titular<input id="card-cpf" type="tel" inputmode="numeric" maxlength="14" placeholder="000.000.000-00"></label>
+            <label class="field-label" for="card-installments">Parcelamento<select id="card-installments"><option value="1">1x, à vista</option></select><span class="field-help" id="installment-note">O Mercado Pago informa as opções disponíveis após preencher o cartão.</span></label>
+          </div>
+        </section>
+
+        <section class="bump-section" id="bumps-section" hidden aria-labelledby="bumps-title">
+          <div class="bump-head"><span class="eyebrow">OPCIONAL · SÓ SE QUISER</span><h2 id="bumps-title">Aproveite e complete seu material</h2><p>Esses guias extras são adicionados ao mesmo pagamento.</p></div>
+          <div id="bumps-list" class="bumps-list"></div>
+        </section>
+
+        <section class="summary-card" aria-labelledby="summary-title">
+          <div class="summary-title"><h2 id="summary-title">Resumo do pedido</h2><span class="secure-mini">Pagamento único</span></div>
+          <div id="summary-lines" class="summary-lines"></div>
+          <div class="summary-total"><span>Total a pagar</span><strong id="summary-total">R$ 19,99</strong></div>
+          <p id="payment-error" class="payment-error" role="alert" hidden></p>
+          <p id="not-ready" class="not-ready" hidden>Esta é a prévia do checkout. Os pagamentos serão ativados depois da configuração da entrega no R2, Resend e WhatsApp.</p>
+          <button id="buy-button" type="button" class="pay-button" disabled>Preparando pagamento…</button>
+          <div class="trust-grid">
+            <span>🔒 Pagamento processado pelo Mercado Pago</span>
+            <span>🛡️ Garantia de 7 dias</span>
+            <span>📩 Entrega digital após confirmação</span>
+          </div>
+          <div class="mp-brand"><img src="/img/mp-logo.png" alt="Mercado Pago" width="120" height="39"><span>Seus dados de cartão são protegidos pelos campos seguros do Mercado Pago.</span></div>
+        </section>
+      </div>
+
+      <section id="pix-screen" class="result-card" hidden>
+        <span class="result-icon">◇</span><span class="eyebrow">ÚLTIMA ETAPA</span>
+        <h2>Agora é só pagar o Pix</h2><p>Use o aplicativo do seu banco para concluir o pagamento.</p>
+        <div class="pix-sum">Valor do pedido <strong id="pix-amount">R$ 19,99</strong></div>
+        <div class="payee-alert"><strong>Importante: confira o nome do recebedor no seu banco.</strong><span>O Pix aparecerá em nome de <b>53.168.292 LUIZ FELIPE CORREA MIRANDA</b>, responsável financeiro pela <b>Pulso Saúde em Movimento</b>. É a mesma compra das 150 Receitas Fitness.</span></div>
+        <img id="pix-qr" class="pix-qr" alt="QR Code para pagamento Pix" width="230" height="230">
+        <label class="field-label" for="pix-copy">Ou copie o código Pix</label>
+        <textarea id="pix-copy" readonly rows="3"></textarea>
+        <button type="button" class="copy-button" id="copy-pix">Copiar código Pix</button>
+        <div class="waiting" aria-live="polite"><span class="pulse-dot"></span> Aguardando a confirmação do pagamento…</div>
+        <small class="expires">O Pix é válido pelo prazo mostrado pelo seu banco. Se expirar, você poderá gerar outro.</small>
+        <button type="button" class="link-button" id="back-payment">Voltar para o checkout</button>
+      </section>
+
+      <section id="success-screen" class="result-card" hidden>
+        <span class="success-icon">✓</span><span class="eyebrow">PAGAMENTO CONFIRMADO</span>
+        <h2>Seu guia está chegando! 🥗</h2>
+        <p>Seu pedido foi aprovado. Os links dos PDFs serão enviados ao e-mail e ao WhatsApp informados. Guarde as mensagens para acessar novamente.</p>
+        <div class="delivery-check"><strong id="success-email"></strong><strong id="success-phone"></strong></div>
+        <p class="success-help">Não recebeu? Confira o spam do e-mail e fale com nosso suporte pelo botão abaixo.</p>
+        <a class="help-button" href="https://wa.me/5521988784380?text=Ol%C3%A1%2C%20preciso%20de%20ajuda%20com%20meu%20pedido%20das%20150%20Receitas%20Fitness" target="_blank" rel="noopener noreferrer">Falar com o suporte</a>
+      </section>
+      <section id="pending-screen" class="result-card" hidden>
+        <span class="result-icon">◷</span><span class="eyebrow">VALIDANDO PAGAMENTO</span>
+        <h2>Seu pagamento está em análise</h2>
+        <p>Não faça outra cobrança por enquanto. Esta página continuará verificando a resposta do Mercado Pago.</p>
+        <div class="waiting"><span class="pulse-dot"></span> Aguardando confirmação…</div>
+        <button type="button" class="link-button" id="back-pending">Voltar para o checkout</button>
+      </section>
+    </main>
+
+    <footer class="checkout-footer">
+      <p><strong>Pulso Saúde em Movimento</strong> · Conteúdo da nutricionista Isabella Bianchi</p>
+      <p>Pagamento processado por 53.168.292 LUIZ FELIPE CORREA MIRANDA · CNPJ 53.168.292/0001-32</p>
+      <p>Suporte: <a href="mailto:suporte@isabellabianchi.com.br">suporte@isabellabianchi.com.br</a></p>
+      <a class="footer-whatsapp" href="https://wa.me/5521988784380?text=Ol%C3%A1%21%20Tenho%20uma%20d%C3%BAvida%20sobre%20as%20150%20Receitas%20Fitness." target="_blank" rel="noopener noreferrer">Dúvidas? Fale com a equipe pelo WhatsApp</a>
+      <p class="fineprint">Produto digital, não inclui entrega de refeições prontas. Você pode solicitar reembolso em até 7 dias pelo suporte.</p>
+    </footer>
+  </div>
+</body>
+</html>
