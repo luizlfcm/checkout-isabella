@@ -56,20 +56,20 @@ const ITENS = {
 const ativo = (i) => !!i.preco;
 
 // Ofertas da PV "150 Almoços Fitness". São SKUs independentes e preços fixos,
-// nunca provenientes do navegador. Preços dos bumps individuais ficam inativos
-// até confirmação na Vercel; o combo foi combinado por R$ 12,90.
+// nunca provenientes do navegador. Valores padrão aprovados: R$ 7,90,
+// R$ 8,90 e combo R$ 12,90. Variáveis de ambiente podem sobrescrever os individuais.
 const BUMPS_RECEITAS = [
   {
     id: 'airfryer_60', flag: 'receitas_airfryer_60', hotmartId: 9400003,
-    preco: preco('PRECO_BUMP_AIRFRYER_60'), nome: '+60 Receitas para Air Fryer',
+    preco: preco('PRECO_BUMP_AIRFRYER_60', 7.90), nome: '+60 Receitas para Air Fryer',
     desc: 'Mais ideias rápidas e práticas para fazer na air fryer, com pouco trabalho e preparo simples.',
-    imagem: '', cta: 'Adicionar receitas para Air Fryer',
+    imagem: '/img/receitas/airfryer-60.webp', cta: 'Adicionar receitas para Air Fryer',
   },
   {
     id: 'sobremesas_60', flag: 'receitas_sobremesas_60', hotmartId: 9400004,
-    preco: preco('PRECO_BUMP_SOBREMESAS_60'), nome: '+60 Sobremesas Fitness',
+    preco: preco('PRECO_BUMP_SOBREMESAS_60', 8.90), nome: '+60 Sobremesas Fitness',
     desc: 'Opções doces para variar o cardápio e aproveitar sobremesas caseiras.',
-    imagem: '', cta: 'Adicionar sobremesas fitness',
+    imagem: '/img/receitas/sobremesas-60.webp', cta: 'Adicionar sobremesas fitness',
   },
   {
     id: 'combo_air_sobremesas', flag: 'receitas_combo', hotmartId: 9400005,

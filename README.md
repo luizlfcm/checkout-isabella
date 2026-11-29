@@ -17,13 +17,13 @@ gastronômica própria no topo e o nome correto do recebedor do Pix destacado.
 
 O catálogo (em `api/_lib/produtos.js`) contempla:
 
-1. **60 Receitas para Air Fryer**, preço de `PRECO_BUMP_AIRFRYER_60`.
-2. **60 Sobremesas Fitness**, preço de `PRECO_BUMP_SOBREMESAS_60`.
+1. **60 Receitas para Air Fryer**, R$ 7,90 (personalizável por `PRECO_BUMP_AIRFRYER_60`).
+2. **60 Sobremesas Fitness**, R$ 8,90 (personalizável por `PRECO_BUMP_SOBREMESAS_60`).
 3. **Combo dos dois guias por R$ 12,90**, preço já informado no funil.
 
-Os dois preços individuais ainda precisam ser definidos: sem a variável de
-ambiente, o bump individual não é exibido. O combo e os itens individuais são
-mutuamente exclusivos, inclusive no cálculo do servidor. Nenhum bump vem marcado.
+Os três preços foram aprovados e estão ativos por padrão, com capas próprias
+para os guias e miniaturas dos dois no combo. O combo é exclusivo em relação
+aos itens individuais, inclusive no cálculo do servidor. Nenhum bump vem marcado.
 
 ### Entrega protegida (R2 + Resend + Evolution API)
 

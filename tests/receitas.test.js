@@ -14,6 +14,9 @@ test('preços são fixados no servidor e não no navegador', () => {
   assert.equal(PRODUTOS.receitas_premium.preco, 29.90);
   assert.equal(calcular('receitas_essencial', []).centavos, 1999);
   assert.equal(calcular('receitas_premium', []).centavos, 2990);
+  assert.equal(calcular('receitas_essencial', ['airfryer_60']).centavos, 2789);
+  assert.equal(calcular('receitas_essencial', ['sobremesas_60']).centavos, 2889);
+  assert.equal(calcular('receitas_essencial', ['airfryer_60', 'sobremesas_60']).centavos, 3679);
   assert.equal(calcular('receitas_essencial', ['combo_air_sobremesas']).centavos, 3289);
   assert.equal(calcular('receitas_premium', ['combo_air_sobremesas']).centavos, 4280);
   assert.equal(calcular('não-existe'), null);
@@ -117,6 +120,14 @@ test('rotas novas mantêm /firme e layout informa corretamente o recebedor do Pi
   assert.ok(v.rewrites.some((x) => x.source === '/receitas/premium'));
   const html = readFileSync(new URL('../receitas.html', import.meta.url), 'utf8');
   assert.match(html, /53\.168\.292 LUIZ FELIPE CORREA MIRANDA/);
-  assert.match(html, /responsável financeiro pela.*Pulso Saúde em Movimento/);
+  assert.match(html, /[Rr]esponsável financeiro pela.*Pulso Saúde em Movimento/);
+  assert.match(html, /Luiz Felipe Miranda.*Personal Trainer/);
+  assert.match(html, /Isabella Bianchi.*Nutricionista/);
   assert.match(html, /Mercado Pago/);
+  const css = readFileSync(new URL('../receitas.css', import.meta.url), 'utf8');
+  assert.match(css, /\.bump-select/);
+  assert.match(css, /\.payee-name/);
+  const js = readFileSync(new URL('../receitas.js', import.meta.url), 'utf8');
+  assert.match(js, /airfryer-60\.webp/);
+  assert.match(js, /sobremesas-60\.webp/);
 });

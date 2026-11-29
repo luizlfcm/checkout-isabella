@@ -101,7 +101,7 @@
       el.classList.toggle('active', selected.has(b.id));
       el.setAttribute('aria-pressed', String(selected.has(b.id)));
       const state = el.querySelector('.toggle-label');
-      if (state) state.textContent = selected.has(b.id) ? 'Adicionado' : 'Adicionar';
+      if (state) state.textContent = selected.has(b.id) ? '✓ Adicionado ao pedido' : 'Sim! Quero adicionar ao meu pedido';
     }
     showSummary();
     if (bin) loadInstallments();
@@ -110,11 +110,15 @@
     const items = cfg.produto.bumps || [];
     if (!items.length) return;
     $('bumps-section').hidden = false;
-    const icons = { airfryer_60: '🍳', sobremesas_60: '🍓', combo_air_sobremesas: '🎁' };
-    $('bumps-list').innerHTML = items.map((b) => `<button class="bump" type="button" data-bump="${escape(b.id)}" aria-pressed="false">
-      <span class="bump-thumb" aria-hidden="true">${icons[b.id] || '📘'}</span>
-      <span class="bump-content">${b.id === 'combo_air_sobremesas' ? '<span class="bump-tag">OS DOIS GUIAS JUNTOS</span>' : ''}<h3>${escape(b.nome)}</h3><p>${escape(b.desc)}</p><strong class="bump-price">+ ${brl(b.preco)}</strong><span class="toggle-label" style="display:block;font-size:11px;color:#57776a;font-weight:800;margin-top:5px">Adicionar</span></span>
-      <span class="bump-toggle" aria-hidden="true"></span>
+    const capa = (b) => b.id === 'combo_air_sobremesas'
+      ? '<span class="bump-covers bump-covers-duo" aria-hidden="true"><img src="/img/receitas/airfryer-60.webp" alt="" loading="lazy"><img src="/img/receitas/sobremesas-60.webp" alt="" loading="lazy"></span>'
+      : `<span class="bump-covers"><img src="${escape(b.imagem)}" alt="Capa de ${escape(b.nome)}" loading="lazy"></span>`;
+    $('bumps-list').innerHTML = items.map((b) => `<button class="bump ${b.id === 'combo_air_sobremesas' ? 'bump-combo' : ''}" type="button" data-bump="${escape(b.id)}" aria-pressed="false">
+      <span class="bump-main">
+        ${capa(b)}
+        <span class="bump-content">${b.id === 'combo_air_sobremesas' ? '<span class="bump-tag">★ MELHOR COMBINAÇÃO · ECONOMIZE R$ 3,90</span>' : ''}<h3>${escape(b.nome)}</h3><p>${escape(b.desc)}</p><span class="bump-price-kicker">Adicione por apenas</span><strong class="bump-price">+ ${brl(b.preco)}</strong></span>
+      </span>
+      <span class="bump-select"><span class="bump-check" aria-hidden="true">✓</span><span class="toggle-label">Sim! Quero adicionar ao meu pedido</span></span>
     </button>`).join('');
     $('bumps-list').querySelectorAll('[data-bump]').forEach((el) => el.addEventListener('click', () => toggleBump(el.dataset.bump)));
   }
