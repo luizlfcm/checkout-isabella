@@ -5,7 +5,7 @@ import { createHash } from 'crypto';
 import { cmd } from './redis.js';
 import { definirAcessos } from './entrega.js';
 import { mpFetch } from './mp.js';
-import { PRODUTOS, calcular, envId } from './produtos.js';
+import { PRODUTOS, calcular, envId, metaPixelId } from './produtos.js';
 import { notificarDashboard, notificarStatus } from './dashboard.js';
 import { enviarEntrega, enviarReembolso } from './email.js';
 import { cancelarRecuperacao } from './recuperacao.js';
@@ -56,7 +56,7 @@ async function anotarCapi(id, info) {
 }
 
 async function capiPurchase(reg, id) {
-  const pixel = process.env[`META_PIXEL_ID_${envId(reg.produto)}`] || process.env.META_PIXEL_ID;
+  const pixel = metaPixelId(reg.produto);
   const tok = process.env[`META_CAPI_TOKEN_${envId(reg.produto)}`] || process.env.META_CAPI_TOKEN;
   if (!pixel || !tok) { console.warn('capi: pixel/token ausente', { produto: reg.produto, temPixel: !!pixel, temToken: !!tok }); await anotarCapi(id, { resultado: 'nao_enviado', motivo: 'pixel ou token ausente', temPixel: !!pixel, temToken: !!tok }); return; }
   const sha = (v) => createHash('sha256').update(String(v).trim().toLowerCase()).digest('hex');
