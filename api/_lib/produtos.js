@@ -132,6 +132,15 @@ export const precoItem = (p) => (precoTeste() ? precoTeste() / 100 : p);
 // Variáveis de ambiente do pixel/CAPI: META_PIXEL_ID_FIRME etc.
 export const envId = (id) => String(PRODUTOS[id]?.pixelDe || id).toUpperCase();
 
+// Pixel público do catálogo de receitas (sem afetar os produtos FIRME).
+// Variáveis específicas da Vercel sempre prevalecem sobre o valor padrão.
+export function metaPixelId(id) {
+  const specific = process.env[`META_PIXEL_ID_${envId(id)}`];
+  if (specific) return specific;
+  if (id === 'receitas_essencial' || id === 'receitas_premium') return '1013004001856245';
+  return process.env.META_PIXEL_ID || '';
+}
+
 export function calcular(produtoId, bumpIds = [], saida = false, avulsoId = '', precoAvulso = null) {
   const p = PRODUTOS[produtoId];
   if (!p) return null;

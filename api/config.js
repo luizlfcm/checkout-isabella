@@ -1,5 +1,5 @@
 // Dados públicos que o navegador precisa (Public Key NÃO é segredo).
-import { PRODUTOS, precoItem, precoTeste, envId } from './_lib/produtos.js';
+import { PRODUTOS, precoItem, precoTeste, metaPixelId } from './_lib/produtos.js';
 import { ehReceitas, entregaPronta } from './_lib/receitas.js';
 
 export default async function handler(req, res) {
@@ -34,7 +34,7 @@ export default async function handler(req, res) {
   res.status(200).json({
     ...comum,
     exclusivas: process.env.CHECKOUT_EXCLUSIVAS === '1',
-    pixelId: process.env[`META_PIXEL_ID_${envId(id)}`] || process.env.META_PIXEL_ID || '',
+    pixelId: metaPixelId(id),
     clarityId: process.env[`CLARITY_ID_${id.toUpperCase()}`] || p.clarityId || '',
     produto: { id, nome: p.titulo || p.nome, preco: precoItem(p.preco), precoSaida: 0, imagemSaida: '', appUrl: p.appUrl, imagem: p.imagem || '', inclui: p.inclui || [], depoimentos: [], bumps },
   });
