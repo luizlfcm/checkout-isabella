@@ -2,7 +2,7 @@
 // API de Conversões, com o MESMO event_id do pixel do navegador (o Meta deduplica).
 // O Purchase é enviado em outro ponto (pedido.js), quando o pagamento é confirmado.
 import { createHash } from 'crypto';
-import { PRODUTOS, envId } from './_lib/produtos.js';
+import { PRODUTOS, envId, metaPixelId } from './_lib/produtos.js';
 
 const PERMITIDOS = new Set(['PageView', 'ViewContent', 'Lead', 'InitiateCheckout', 'AddPaymentInfo']);
 const sha = (v) => createHash('sha256').update(String(v).trim().toLowerCase()).digest('hex');
@@ -21,7 +21,7 @@ export default async function handler(req, res) {
     const eid = String(b.id || '');
     if (!p || !PERMITIDOS.has(evento) || !/^[A-Za-z0-9_-]{6,60}$/.test(eid)) return res.status(204).end();
 
-    const pixel = process.env[`META_PIXEL_ID_${envId(id)}`] || process.env.META_PIXEL_ID;
+    const pixel = metaPixelId(id);
     const tok = process.env[`META_CAPI_TOKEN_${envId(id)}`] || process.env.META_CAPI_TOKEN;
     if (!pixel || !tok) return res.status(204).end();
 
