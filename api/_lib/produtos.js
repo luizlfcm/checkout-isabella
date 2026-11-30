@@ -56,26 +56,26 @@ const ITENS = {
 const ativo = (i) => !!i.preco;
 
 // Ofertas da PV "150 Almoços Fitness". São SKUs independentes e preços fixos,
-// nunca provenientes do navegador. Valores padrão aprovados: R$ 7,90,
-// R$ 8,90 e combo R$ 12,90. Variáveis de ambiente podem sobrescrever os individuais.
+// nunca provenientes do navegador. Primeira rodada: somente os três extras
+// individuais, sem combo nem desconto por seleção múltipla.
 const BUMPS_RECEITAS = [
   {
     id: 'airfryer_60', flag: 'receitas_airfryer_60', hotmartId: 9400003,
-    preco: preco('PRECO_BUMP_AIRFRYER_60', 7.90), nome: '+60 Receitas para Air Fryer',
+    preco: 7.90, nome: '+60 Receitas para Air Fryer',
     desc: 'Mais ideias rápidas e práticas para fazer na air fryer, com pouco trabalho e preparo simples.',
     imagem: '/img/receitas/airfryer-60.webp', cta: 'Adicionar receitas para Air Fryer',
   },
   {
     id: 'sobremesas_60', flag: 'receitas_sobremesas_60', hotmartId: 9400004,
-    preco: preco('PRECO_BUMP_SOBREMESAS_60', 8.90), nome: '+60 Sobremesas Fitness',
+    preco: 8.90, nome: '+60 Sobremesas Fitness',
     desc: 'Opções doces para variar o cardápio e aproveitar sobremesas caseiras.',
     imagem: '/img/receitas/sobremesas-60.webp', cta: 'Adicionar sobremesas fitness',
   },
   {
-    id: 'combo_air_sobremesas', flag: 'receitas_combo', hotmartId: 9400005,
-    preco: 12.90, nome: 'Combo Air Fryer + Sobremesas',
-    desc: 'Leve os dois guias extras no mesmo pedido: 60 receitas para air fryer e 60 sobremesas fitness.',
-    imagem: '', cta: 'Quero o combo com os dois guias', destaque: true,
+    id: 'fibermaxxing_30', flag: 'receitas_fibermaxxing_30', hotmartId: 9400006,
+    preco: 14.90, nome: 'Fibermaxxing — Seu Plano de 30 Dias',
+    desc: 'Mais fibras em 30 dias, com cardápios e checklists. Hábitos que podem ajudar no emagrecimento.',
+    imagem: '/img/receitas/fibermaxxing-cover.webp', cta: 'Adicionar Fibermaxxing de 30 dias',
   },
 ].filter(ativo);
 
@@ -143,11 +143,8 @@ export function calcular(produtoId, bumpIds = [], saida = false, avulsoId = '', 
   }
   // No máximo um bump por grupo de escolha do quiz (b2): evita pedido com os dois da mesma vaga.
   const vistos = new Set();
-  const isReceitas = produtoId.startsWith('receitas_');
-  const temCombo = isReceitas && bumpIds.includes('combo_air_sobremesas');
   const escolhidos = p.bumps.filter((b) => {
     if (!bumpIds.includes(b.id)) return false;
-    if (isReceitas && temCombo && b.id !== 'combo_air_sobremesas') return false;
     if (b.grupo === 'b2') { if (vistos.has('b2')) return false; vistos.add('b2'); }
     return true;
   });

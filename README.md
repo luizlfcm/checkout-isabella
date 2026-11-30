@@ -17,13 +17,14 @@ gastronômica própria no topo e o nome correto do recebedor do Pix destacado.
 
 O catálogo (em `api/_lib/produtos.js`) contempla:
 
-1. **60 Receitas para Air Fryer**, R$ 7,90 (personalizável por `PRECO_BUMP_AIRFRYER_60`).
-2. **60 Sobremesas Fitness**, R$ 8,90 (personalizável por `PRECO_BUMP_SOBREMESAS_60`).
-3. **Combo dos dois guias por R$ 12,90**, preço já informado no funil.
+1. **60 Receitas para Air Fryer**, R$ 7,90.
+2. **60 Sobremesas Fitness**, R$ 8,90.
+3. **Fibermaxxing — Seu Plano de 30 Dias**, R$ 14,90, com ebook e planner/checklists separados.
 
-Os três preços foram aprovados e estão ativos por padrão, com capas próprias
-para os guias e miniaturas dos dois no combo. O combo é exclusivo em relação
-aos itens individuais, inclusive no cálculo do servidor. Nenhum bump vem marcado.
+Primeira rodada: **somente itens individuais**, com suas capas reais. Não há
+combo, desconto automático, nem vínculo entre as três seleções. O comprador
+pode levar 1, 2 ou 3 extras; o servidor cobra a soma exata. Nenhum bump vem
+marcado. IDs antigos do combo são ignorados na cobrança.
 
 ### Entrega protegida (R2 + Resend + Evolution API)
 
@@ -33,6 +34,9 @@ downloads a partir do bucket **privado** no R2 (URL S3 assinada por 10 minutos).
 Em caso de reembolso, o acesso é revogado. Acesso não depende do app FIRME.
 
 Configure as variáveis indicadas em `.env.example` nas configurações do Vercel.
+Para o Fibermaxxing, subir **ambos** os PDFs ao R2 privado e configurar
+`R2_KEY_FIBERMAXXING_30` e `R2_KEY_FIBERMAXXING_CHECKLISTS`; sua compra só pode
+ser habilitada quando os dois arquivos estiverem acessíveis.
 O botão de pagamento **fica desabilitado** e `/api/pagar` devolve `503` enquanto
 `RECEITAS_ATIVAS=1` e as credenciais/objetos obrigatórios do plano não estiverem
 configurados. **Não ativar sem transações de teste e recebimento real dos PDFs**.

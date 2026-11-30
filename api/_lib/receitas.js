@@ -13,6 +13,8 @@ export const ARQUIVOS = Object.freeze({
   lanches: { nome: '15 Lanches Saudáveis', env: 'R2_KEY_LANCHES' },
   airfryer60: { nome: '60 Receitas para Air Fryer', env: 'R2_KEY_AIRFRYER_60' },
   sobremesas60: { nome: '60 Sobremesas Fitness', env: 'R2_KEY_SOBREMESAS_60' },
+  fibermaxxing30: { nome: 'Fibermaxxing — Seu Plano de 30 Dias', env: 'R2_KEY_FIBERMAXXING_30' },
+  fibermaxxingChecklist: { nome: 'Fibermaxxing — Planner e Checklists', env: 'R2_KEY_FIBERMAXXING_CHECKLISTS' },
 });
 
 export function ehReceitas(produto) {
@@ -23,11 +25,9 @@ export function arquivosDaCompra(produto, bumpIds = []) {
   if (!ehReceitas(produto)) return [];
   const slugs = ['receitas150', 'substituicoes', 'lista'];
   if (produto === 'receitas_premium') slugs.push('planner', 'marmitas', 'lanches');
-  if (bumpIds.includes('combo_air_sobremesas')) slugs.push('airfryer60', 'sobremesas60');
-  else {
-    if (bumpIds.includes('airfryer_60')) slugs.push('airfryer60');
-    if (bumpIds.includes('sobremesas_60')) slugs.push('sobremesas60');
-  }
+  if (bumpIds.includes('airfryer_60')) slugs.push('airfryer60');
+  if (bumpIds.includes('sobremesas_60')) slugs.push('sobremesas60');
+  if (bumpIds.includes('fibermaxxing_30')) slugs.push('fibermaxxing30', 'fibermaxxingChecklist');
   return [...new Set(slugs)].map((slug) => ({ slug, nome: ARQUIVOS[slug].nome }));
 }
 

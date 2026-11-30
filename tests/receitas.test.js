@@ -16,24 +16,31 @@ test('preços são fixados no servidor e não no navegador', () => {
   assert.equal(calcular('receitas_premium', []).centavos, 2990);
   assert.equal(calcular('receitas_essencial', ['airfryer_60']).centavos, 2789);
   assert.equal(calcular('receitas_essencial', ['sobremesas_60']).centavos, 2889);
+  assert.equal(calcular('receitas_essencial', ['fibermaxxing_30']).centavos, 3489);
   assert.equal(calcular('receitas_essencial', ['airfryer_60', 'sobremesas_60']).centavos, 3679);
-  assert.equal(calcular('receitas_essencial', ['combo_air_sobremesas']).centavos, 3289);
-  assert.equal(calcular('receitas_premium', ['combo_air_sobremesas']).centavos, 4280);
+  assert.equal(calcular('receitas_essencial', ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30']).centavos, 5169);
+  assert.equal(calcular('receitas_premium', ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30']).centavos, 6160);
+  assert.equal(calcular('receitas_essencial', ['combo_air_sobremesas']).centavos, 1999);
   assert.equal(calcular('não-existe'), null);
 });
 
-test('combo não permite cobrar duas vezes os extras individuais', () => {
+test('cada extra é cobrado uma vez sem combo, mesmo com ID antigo', () => {
   const lista = calcular('receitas_essencial', ['airfryer_60', 'sobremesas_60', 'combo_air_sobremesas']);
-  assert.deepEqual(lista.bumps, ['combo_air_sobremesas']);
-  assert.equal(lista.centavos, 3289);
+  assert.deepEqual(lista.bumps, ['airfryer_60', 'sobremesas_60']);
+  assert.equal(lista.centavos, 3679);
+  const todos = calcular('receitas_essencial', ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30']);
+  assert.deepEqual(todos.bumps, ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30']);
+  assert.equal(todos.centavos, 5169);
 });
 
 test('planos e bumps liberam apenas os PDFs comprados', () => {
   assert.deepEqual(arquivosDaCompra('receitas_essencial').map((a) => a.slug), ['receitas150', 'substituicoes', 'lista']);
   assert.deepEqual(arquivosDaCompra('receitas_premium').map((a) => a.slug), ['receitas150', 'substituicoes', 'lista', 'planner', 'marmitas', 'lanches']);
-  const combo = arquivosDaCompra('receitas_premium', ['combo_air_sobremesas']);
-  assert.equal(combo.length, 8);
-  assert.equal(new Set(combo.map((a) => a.slug)).size, 8);
+  const completos = arquivosDaCompra('receitas_premium', ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30']);
+  assert.equal(completos.length, 10);
+  assert.equal(new Set(completos.map((a) => a.slug)).size, 10);
+  assert.ok(completos.some((a) => a.slug === 'fibermaxxing30'));
+  assert.ok(completos.some((a) => a.slug === 'fibermaxxingChecklist'));
   assert.deepEqual(arquivosDaCompra('firme'), []);
 });
 
@@ -53,7 +60,11 @@ test('checkout não aceita pagamentos sem entrega integralmente configurada', ()
     process.env.RECEITAS_ATIVAS = '1';
     assert.equal(entregaPronta('receitas_essencial'), true);
     assert.equal(entregaPronta('receitas_premium'), true);
-    assert.equal(entregaPronta('receitas_premium', ['combo_air_sobremesas']), true);
+    assert.equal(entregaPronta('receitas_premium', ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30']), true);
+    delete process.env.R2_KEY_FIBERMAXXING_CHECKLISTS;
+    assert.equal(entregaPronta('receitas_essencial', ['fibermaxxing_30']), false);
+    assert.equal(entregaPronta('receitas_essencial'), true);
+    process.env.R2_KEY_FIBERMAXXING_CHECKLISTS = 'configurado';
     process.env.EVOLUTION_API_URL = 'http://servidor-inseguro.local';
     assert.equal(entregaPronta('receitas_essencial'), false);
     process.env.EVOLUTION_API_URL = 'https://evolution.exemplo.com.br';
@@ -128,6 +139,9 @@ test('rotas novas mantêm /firme e layout informa corretamente o recebedor do Pi
   assert.match(css, /\.bump-select/);
   assert.match(css, /\.payee-name/);
   const js = readFileSync(new URL('../receitas.js', import.meta.url), 'utf8');
-  assert.match(js, /airfryer-60\.webp/);
-  assert.match(js, /sobremesas-60\.webp/);
+  assert.match(js, /escape\(b\.imagem\)/);
+  const catalog = readFileSync(new URL('../api/_lib/produtos.js', import.meta.url), 'utf8');
+  for (const cover of ['airfryer-60.webp', 'sobremesas-60.webp', 'fibermaxxing-cover.webp']) {
+    assert.ok(catalog.includes(cover), `Capa presente no catálogo: ${cover}`);
+  }
 });

@@ -90,11 +90,7 @@
   }
   function toggleBump(id) {
     if (selected.has(id)) selected.delete(id);
-    else {
-      if (id === 'combo_air_sobremesas') { selected.delete('airfryer_60'); selected.delete('sobremesas_60'); }
-      else selected.delete('combo_air_sobremesas');
-      selected.add(id);
-    }
+    else selected.add(id);
     for (const b of cfg.produto.bumps) {
       const el = document.querySelector(`[data-bump="${b.id}"]`);
       if (!el) continue;
@@ -110,13 +106,11 @@
     const items = cfg.produto.bumps || [];
     if (!items.length) return;
     $('bumps-section').hidden = false;
-    const capa = (b) => b.id === 'combo_air_sobremesas'
-      ? '<span class="bump-covers bump-covers-duo" aria-hidden="true"><img src="/img/receitas/airfryer-60.webp" alt="" loading="lazy"><img src="/img/receitas/sobremesas-60.webp" alt="" loading="lazy"></span>'
-      : `<span class="bump-covers"><img src="${escape(b.imagem)}" alt="Capa de ${escape(b.nome)}" loading="lazy"></span>`;
-    $('bumps-list').innerHTML = items.map((b) => `<button class="bump ${b.id === 'combo_air_sobremesas' ? 'bump-combo' : ''}" type="button" data-bump="${escape(b.id)}" aria-pressed="false">
+    const capa = (b) => `<span class="bump-covers"><img src="${escape(b.imagem)}" alt="Capa de ${escape(b.nome)}" loading="lazy"></span>`;
+    $('bumps-list').innerHTML = items.map((b) => `<button class="bump" type="button" data-bump="${escape(b.id)}" aria-pressed="false">
       <span class="bump-main">
         ${capa(b)}
-        <span class="bump-content">${b.id === 'combo_air_sobremesas' ? '<span class="bump-tag">★ MELHOR COMBINAÇÃO · ECONOMIZE R$ 3,90</span>' : ''}<h3>${escape(b.nome)}</h3><p>${escape(b.desc)}</p><span class="bump-price-kicker">Adicione por apenas</span><strong class="bump-price">+ ${brl(b.preco)}</strong></span>
+        <span class="bump-content"><h3>${escape(b.nome)}</h3><p>${escape(b.desc)}</p><span class="bump-price-kicker">Adicione por apenas</span><strong class="bump-price">+ ${brl(b.preco)}</strong></span>
       </span>
       <span class="bump-select"><span class="bump-check" aria-hidden="true">✓</span><span class="toggle-label">Sim! Quero adicionar ao meu pedido</span></span>
     </button>`).join('');
