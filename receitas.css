@@ -9,13 +9,12 @@ button{cursor:pointer}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #bd9853;outline-offset:3px}
 a{color:var(--green2)}
 .secure-bar{background:var(--navy);color:white;border-bottom:3px solid rgba(214,165,66,.65)}
-.bar-inner{display:flex;align-items:center;justify-content:space-between;gap:20px;max-width:1090px;margin:auto;padding:11px 24px}
-.brand{display:flex;align-items:center;gap:10px}
+.bar-inner{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:20px;max-width:1090px;margin:auto;padding:11px 24px}
+.brand{display:flex;align-items:center}
 .brand img{object-fit:contain;filter:drop-shadow(0 2px 5px rgba(0,0,0,.25))}
 .brand img{width:96px;height:30px}
-.brand span{display:flex;flex-direction:column;line-height:1.2}
-.brand strong{letter-spacing:.16em;font-size:14px;font-family:'Manrope',sans-serif}
-.brand small{font-size:11px;color:#d5e2e6;letter-spacing:.03em}
+.brand-owners{display:flex;flex-direction:column;align-items:center;justify-self:center;gap:3px;color:#fff;text-align:center;font-weight:700;font-size:14px;line-height:1.2;letter-spacing:.01em}
+.brand-owners span{white-space:nowrap}
 .secure-label{display:inline-flex;align-items:center;gap:7px;color:#edf7f4;font-size:13px;font-weight:700}
 .secure-label svg{width:18px;height:18px;stroke:var(--gold);stroke-width:2;fill:none}
 .hero{min-height:256px;background:linear-gradient(90deg,rgba(6,27,52,.96) 0%,rgba(6,27,52,.88) 33%,rgba(6,27,52,.38) 61%,rgba(6,27,52,0) 84%),url('/img/receitas/hero-culinario.webp') center center/cover no-repeat;border-bottom:3px solid #d6a542}
@@ -148,11 +147,10 @@ a{color:var(--green2)}
 .footer-whatsapp:hover{background:#dcf1e4;transform:translateY(-1px)}
 .fineprint{font-size:11px;max-width:500px;margin:0 auto!important}
 @media(max-width:650px){
-  .bar-inner{padding:10px 16px;gap:10px}
-  .brand{flex-direction:column;align-items:flex-start;gap:4px;min-width:0}
-  .brand img{width:88px;height:auto}
-  .brand small{font-size:11px;letter-spacing:0;line-height:1.25}
-  .secure-label{flex:none;white-space:nowrap;font-size:11px;gap:4px}
+  .bar-inner{grid-template-columns:76px minmax(0,1fr) 95px;padding:10px 13px;gap:7px}
+  .brand img{width:76px;height:auto}
+  .brand-owners{font-size:12px;gap:3px;letter-spacing:-.015em}
+  .secure-label{justify-self:end;white-space:normal;font-size:10px;line-height:1.2;gap:4px}
   .secure-label svg{width:15px;height:15px}
   .hero{min-height:210px;background-image:linear-gradient(90deg,rgba(6,27,52,.98) 0%,rgba(6,27,52,.9) 35%,rgba(6,27,52,.27) 75%,transparent 100%),url('/img/receitas/hero-culinario.webp');background-position:center center}
   .hero-inner{min-height:210px;padding:24px 19px;justify-content:center}
@@ -187,6 +185,11 @@ a{color:var(--green2)}
   .result-card{padding:28px 16px}
 }
 @media(max-width:370px){
+  .bar-inner{grid-template-columns:64px minmax(0,1fr) 84px;gap:5px;padding:10px 9px}
+  .brand img{width:64px}
+  .brand-owners{font-size:10px}
+  .secure-label{font-size:9px}
+  .secure-label svg{width:13px;height:13px}
   .hero h1{font-size:22px;max-width:62%}
   .hero p{font-size:11px}
   .steps-strip{gap:8px;font-size:11px}
