@@ -55,7 +55,50 @@ const ITENS = {
 };
 const ativo = (i) => !!i.preco;
 
+// Ofertas da PV "150 Almoços Fitness". São SKUs independentes e preços fixos,
+// nunca provenientes do navegador. Primeira rodada: somente os três extras
+// individuais, sem combo nem desconto por seleção múltipla.
+const BUMPS_RECEITAS = [
+  {
+    id: 'airfryer_60', flag: 'receitas_airfryer_60', hotmartId: 9400003,
+    preco: 7.90, nome: '+60 Receitas para Air Fryer',
+    desc: 'Mais ideias rápidas e práticas para fazer na air fryer, com pouco trabalho e preparo simples.',
+    imagem: '/img/receitas/airfryer-60.webp', cta: 'Adicionar receitas para Air Fryer',
+  },
+  {
+    id: 'sobremesas_60', flag: 'receitas_sobremesas_60', hotmartId: 9400004,
+    preco: 8.90, nome: '+60 Sobremesas Fitness',
+    desc: 'Opções doces para variar o cardápio e aproveitar sobremesas caseiras.',
+    imagem: '/img/receitas/sobremesas-60.webp', cta: 'Adicionar sobremesas fitness',
+  },
+  {
+    id: 'fibermaxxing_30', flag: 'receitas_fibermaxxing_30', hotmartId: 9400006,
+    preco: 14.90, nome: 'Fibermaxxing — Seu Plano de 30 Dias',
+    desc: 'Mais fibras em 30 dias, com cardápios e checklists. Hábitos que podem ajudar no emagrecimento.',
+    imagem: '/img/receitas/fibermaxxing-cover.webp', cta: 'Adicionar Fibermaxxing de 30 dias',
+  },
+].filter(ativo);
+
+const comumReceitas = {
+  nome: '150 Almoços Fitness', appUrl: '', clarityId: '',
+  cor: '#071C36', bg: '#FFF8EC', rodape: 'Pulso Saúde em Movimento · Isabella Bianchi',
+  imagem: '/img/receitas/guia-cover.webp', depoimentos: [],
+  bumps: BUMPS_RECEITAS, avulsos: [],
+};
+
 export const PRODUTOS = {
+  receitas_essencial: {
+    ...comumReceitas, nome: '150 Almoços Fitness Essencial',
+    preco: 19.99, hotmartId: 9400001, flag: 'receitas_essencial',
+    titulo: '150 Almoços Fitness — Essencial',
+    inclui: ['150 receitas para almoço e jantar', 'Guia de substituições', 'Lista de compras', 'Acesso vitalício aos materiais digitais'],
+  },
+  receitas_premium: {
+    ...comumReceitas, nome: '150 Almoços Fitness Premium',
+    preco: 29.90, hotmartId: 9400002, flag: 'receitas_premium',
+    titulo: '150 Almoços Fitness — Premium',
+    inclui: ['150 receitas para almoço e jantar', 'Guia de substituições e lista de compras', 'Planner semanal', '30 Dias de Marmitas Práticas', '15 Lanches Saudáveis', 'Acesso vitalício aos materiais digitais'],
+  },
   firme: {
     nome: 'Programa FIRME',
     preco: preco('PRECO_FIRME', 27), hotmartId: 9300001, // id interno da oferta (dashboard, opcional)

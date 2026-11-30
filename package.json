@@ -3,5 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=18" }
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "check": "node --check receitas.js && node --check api/pagar.js && node --check api/_lib/receitas.js && node --check api/_lib/pedido.js && node --check api/_lib/email.js",
+    "test": "node --test tests/*.test.js"
+  }
 }
