@@ -64,11 +64,25 @@
   function initPixel() {
     if (!cfg?.pixelId || pixelInitialized) return;
     pixelInitialized = true;
-    const script = document.createElement('script'); script.async = true; script.src = 'https://connect.facebook.net/en_US/fbevents.js';
-    window.fbq = window.fbq || function () { (window.fbq.q = window.fbq.q || []).push(arguments); };
+    // Inicialização oficial do Meta Pixel para conservar eventos em fila até o SDK carregar.
+    !function (f, b, e, v, n, t, s) {
+      if (f.fbq) return;
+      n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); };
+      if (!f._fbq) f._fbq = n;
+      n.push = n;
+      n.loaded = true;
+      n.version = '2.0';
+      n.queue = [];
+      t = b.createElement(e);
+      t.async = true;
+      t.src = v;
+      s = b.getElementsByTagName(e)[0];
+      s.parentNode.insertBefore(t, s);
+    }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
     window.fbq('init', cfg.pixelId);
-    document.head.appendChild(script);
-    pixel('InitiateCheckout', total());
+    pixel('PageView', total());
+    // Checkout desativado não representa uma intenção de compra apta a ser concluída.
+    if (cfg.checkoutAtivo) pixel('InitiateCheckout', total());
   }
 
   function basePrice() { return Number(cfg?.produto?.preco || 0); }
