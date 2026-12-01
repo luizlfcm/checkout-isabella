@@ -5,17 +5,27 @@ import { createHmac, createHash, timingSafeEqual } from 'node:crypto';
 import { cmd } from './redis.js';
 
 export const ARQUIVOS = Object.freeze({
-  receitas150: { nome: '150 Almoços Fitness', env: 'R2_KEY_RECEITAS_150' },
-  substituicoes: { nome: 'Guia de Substituições', env: 'R2_KEY_SUBSTITUICOES' },
-  lista: { nome: 'Lista de Compras', env: 'R2_KEY_LISTA' },
-  planner: { nome: 'Planner Semanal', env: 'R2_KEY_PLANNER' },
-  marmitas: { nome: '30 Dias de Marmitas Práticas', env: 'R2_KEY_MARMITAS' },
-  lanches: { nome: '15 Lanches Saudáveis', env: 'R2_KEY_LANCHES' },
-  airfryer60: { nome: '60 Receitas para Air Fryer', env: 'R2_KEY_AIRFRYER_60' },
-  sobremesas60: { nome: '60 Sobremesas Fitness', env: 'R2_KEY_SOBREMESAS_60' },
-  fibermaxxing30: { nome: 'Fibermaxxing — Seu Plano de 30 Dias', env: 'R2_KEY_FIBERMAXXING_30' },
-  fibermaxxingChecklist: { nome: 'Fibermaxxing — Planner e Checklists', env: 'R2_KEY_FIBERMAXXING_CHECKLISTS' },
+  receitas150: { nome: '150 Almoços Fitness', env: 'R2_KEY_RECEITAS_150', key: '150-almocos-fitness.pdf' },
+  substituicoes: { nome: 'Guia de Substituições', env: 'R2_KEY_SUBSTITUICOES', key: 'guia-de-substituicoes.pdf' },
+  lista: { nome: 'Lista de Compras', env: 'R2_KEY_LISTA', key: 'lista-de-compras-inteligente.pdf' },
+  planner: { nome: 'Planner Semanal', env: 'R2_KEY_PLANNER', key: 'planner-semanal.pdf' },
+  marmitas: { nome: '30 Dias de Marmitas Práticas', env: 'R2_KEY_MARMITAS', key: '30-dias-marmitas-praticas.pdf' },
+  plannerMarmitas: { nome: 'Planner das Marmitas', env: 'R2_KEY_PLANNER_MARMITAS', key: 'planner-marmitas.pdf' },
+  listasMarmitas: { nome: 'Listas de Compras das Marmitas', env: 'R2_KEY_LISTAS_MARMITAS', key: 'listas-compras-marmitas.pdf' },
+  lanches: { nome: '15 Lanches Saudáveis', env: 'R2_KEY_LANCHES', key: '15-lanches-saudaveis-e-economicos.pdf' },
+  airfryer60: { nome: '60 Receitas para Air Fryer', env: 'R2_KEY_AIRFRYER_60', key: '60-receitas-air-fryer.pdf' },
+  sobremesas60: { nome: '60 Sobremesas Fitness', env: 'R2_KEY_SOBREMESAS_60', key: '60-sobremesas-fitness.pdf' },
+  fibermaxxing30: { nome: 'Fibermaxxing — Seu Plano de 30 Dias', env: 'R2_KEY_FIBERMAXXING_30', key: 'fibermaxxing-30-dias.pdf' },
+  fibermaxxingChecklist: { nome: 'Fibermaxxing — Planner e Checklists', env: 'R2_KEY_FIBERMAXXING_CHECKLISTS', key: 'fibermaxxing-checklists.pdf' },
 });
+
+// Os nomes enviados pelo proprietário ao bucket privado são públicos no código;
+// o acesso ao conteúdo continua exigindo pedido aprovado e URL assinada.
+// Variáveis R2_KEY_* são opcionais para futuras trocas de nome ou prefixo.
+export function chaveObjetoR2(slug) {
+  const arquivo = ARQUIVOS[slug];
+  return arquivo ? String(process.env[arquivo.env] || arquivo.key).trim() : '';
+}
 
 export function ehReceitas(produto) {
   return produto === 'receitas_essencial' || produto === 'receitas_premium';
@@ -24,7 +34,7 @@ export function ehReceitas(produto) {
 export function arquivosDaCompra(produto, bumpIds = []) {
   if (!ehReceitas(produto)) return [];
   const slugs = ['receitas150', 'substituicoes', 'lista'];
-  if (produto === 'receitas_premium') slugs.push('planner', 'marmitas', 'lanches');
+  if (produto === 'receitas_premium') slugs.push('planner', 'marmitas', 'plannerMarmitas', 'listasMarmitas', 'lanches');
   if (bumpIds.includes('airfryer_60')) slugs.push('airfryer60');
   if (bumpIds.includes('sobremesas_60')) slugs.push('sobremesas60');
   if (bumpIds.includes('fibermaxxing_30')) slugs.push('fibermaxxing30', 'fibermaxxingChecklist');
@@ -49,7 +59,7 @@ export function entregaPronta(produto, bumps = []) {
   if (!String(process.env.EVOLUTION_API_URL).startsWith('https://')) return false;
   if (!/^\w{32}$/.test(String(process.env.R2_ACCOUNT_ID))) return false;
   if (!/^[a-zA-Z0-9-]+$/.test(String(process.env.R2_BUCKET))) return false;
-  return arquivosDaCompra(produto, bumps).every((a) => !!String(process.env[ARQUIVOS[a.slug].env] || '').trim());
+  return arquivosDaCompra(produto, bumps).every((a) => chaveObjetoR2(a.slug).endsWith('.pdf'));
 }
 
 const chaveAcesso = (id) => `chk_receitas_access:${id}`;
@@ -95,6 +105,18 @@ export function linkArquivo(id, slug) {
   return base && tok ? `${base}/api/baixar-receitas?t=${encodeURIComponent(tok)}` : '';
 }
 
+// A Evolution API identifica o MIME pela extensão da URL. O caminho termina em
+// .pdf e o rewrite da Vercel o direciona ao mesmo download autenticado.
+export function urlDocumentoWhatsApp(id, slug) {
+  const obj = ARQUIVOS[slug];
+  if (!obj) return '';
+  const nomeArquivo = chaveObjetoR2(slug).split('/').pop();
+  const base = String(process.env.CHECKOUT_URL || '').replace(/\/$/, '');
+  const token = tokenArquivo(id, slug);
+  if (!base.startsWith('https://') || !token || !/\.pdf$/i.test(nomeArquivo)) return '';
+  return `${base}/arquivo/${encodeURIComponent(token)}/${encodeURIComponent(nomeArquivo)}`;
+}
+
 const enc = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 const hmac = (key, str) => createHmac('sha256', key).update(str).digest();
@@ -103,7 +125,7 @@ const hmac = (key, str) => createHmac('sha256', key).update(str).digest();
 export function assinarUrlR2(slug, agora = new Date()) {
   const obj = ARQUIVOS[slug];
   if (!obj) throw new Error('Arquivo desconhecido');
-  const key = process.env[obj.env];
+  const key = chaveObjetoR2(slug);
   const account = String(process.env.R2_ACCOUNT_ID || '');
   const bucket = String(process.env.R2_BUCKET || '');
   const access = String(process.env.R2_ACCESS_KEY_ID || '');
@@ -129,20 +151,103 @@ export function assinarUrlR2(slug, agora = new Date()) {
   return `https://${host}${path}?${query}&X-Amz-Signature=${signed}`;
 }
 
+export function mensagemWhatsAppReceitas(reg, orderId) {
+  if (!ehReceitas(reg.produto) || !orderId) return '';
+  const quantidade = arquivosDaCompra(reg.produto, reg.bumps).length;
+  const nome = String(reg.nome || '').trim().split(/\s+/)[0].replace(/[\r\n*~_`]/g, '').slice(0, 35) || 'tudo bem';
+  const plano = reg.produto === 'receitas_premium' ? 'Premium' : 'Essencial';
+  return `Olá, ${nome}! 💚\n\n*Pagamento confirmado!* Seu *150 Almoços Fitness — ${plano}* já está liberado.\n\n` +
+    `📚 *Você receberá ${quantidade} ${quantidade === 1 ? 'arquivo PDF' : 'arquivos PDF'} aqui no WhatsApp*, como documentos separados. Eles chegarão a seguir, um por um.\n\n` +
+    `📲 *Como usar:* toque no documento, abra o PDF e salve no celular. Você pode consultar as receitas quando quiser.\n\n` +
+    `📧 Enviamos também links pessoais de download para o e-mail informado no pagamento. Guarde esse e-mail para baixar novamente.\n` +
+    `❓ Dúvidas? suporte@isabellabianchi.com.br\n\n` +
+    `*Equipe Pulso* · Isabella Bianchi`;
+}
+
+const chaveWhatsApp = (id, parte) => `chk_wa_receitas:${id}:${parte}`;
+const prazoRegistro = String(60 * 60 * 24 * 90);
+
+async function postarEvolution(host, instance, key, rota, corpo) {
+  const r = await fetch(`${host}/message/${rota}/${encodeURIComponent(instance)}`, {
+    method: 'POST',
+    headers: { apikey: key, 'Content-Type': 'application/json' },
+    body: JSON.stringify(corpo),
+    signal: AbortSignal.timeout(20000),
+  });
+  return r.ok;
+}
+
 export async function enviarWhatsAppReceitas(reg, orderId) {
   const host = String(process.env.EVOLUTION_API_URL || '').replace(/\/$/, '');
   const instance = String(process.env.EVOLUTION_INSTANCE || '');
   const key = process.env.EVOLUTION_API_KEY;
   const num = String(reg.whatsapp || '').replace(/\D/g, '');
   if (!host.startsWith('https://') || !instance || !key || !/^55\d{10,11}$/.test(num)) return { enviado: false, motivo: 'Evolution ou número não configurado' };
-  const links = arquivosDaCompra(reg.produto, reg.bumps).map((a) => `• ${a.nome}: ${linkArquivo(orderId, a.slug)}`);
-  const texto = `Olá, ${String(reg.nome || '').split(' ')[0] || 'tudo bem'}! 🥗\nSeu pagamento foi confirmado. Aqui estão os materiais do seu pedido:\n\n${links.join('\n')}\n\nOs links são pessoais e continuam disponíveis. Se tiver dúvidas, fale com a equipe da Pulso.\n— Isabella Bianchi · Pulso Saúde em Movimento`;
+  const texto = mensagemWhatsAppReceitas(reg, orderId);
+  if (!texto) return { enviado: false, motivo: 'links de entrega incompletos' };
+
+  const arquivos = arquivosDaCompra(reg.produto, reg.bumps);
+  const documentos = arquivos.map((item, i) => ({
+    ...item, ordem: i + 1, url: urlDocumentoWhatsApp(orderId, item.slug),
+    nomeArquivo: String(process.env[ARQUIVOS[item.slug].env] || '').split('/').pop(),
+  }));
+  if (documentos.some((a) => !a.url)) return { enviado: false, motivo: 'documentos privados não configurados' };
+
   try {
-    const r = await fetch(`${host}/message/sendText/${encodeURIComponent(instance)}`, {
-      method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ number: num, text: texto }),
-    });
-    if (!r.ok) { console.error('Evolution: envio de PDFs falhou', r.status); return { enviado: false, motivo: `HTTP ${r.status}` }; }
+    // Um marcador por etapa: se houver timeout/reprocessamento, não reenvia os PDFs aceitos.
+    const introKey = chaveWhatsApp(orderId, 'intro');
+    if (!(await cmd(['GET', introKey]))) {
+      if (!(await postarEvolution(host, instance, key, 'sendText', { number: num, text: texto }))) {
+        return { enviado: false, motivo: 'WhatsApp não aceitou mensagem inicial' };
+      }
+      await cmd(['SET', introKey, '1', 'EX', prazoRegistro]);
+    }
+
+    const falhas = [];
+    for (const doc of documentos) {
+      const arquivoKey = chaveWhatsApp(orderId, doc.slug);
+      if (await cmd(['GET', arquivoKey])) continue;
+      try {
+        const aceito = await postarEvolution(host, instance, key, 'sendMedia', {
+          number: num,
+          mediatype: 'document',
+          mimetype: 'application/pdf',
+          media: doc.url,
+          fileName: doc.nomeArquivo,
+          caption: `${doc.ordem}/${documentos.length} · ${doc.nome}`,
+        });
+        if (!aceito) throw new Error('API não aceitou o documento');
+        await cmd(['SET', arquivoKey, '1', 'EX', prazoRegistro]);
+      } catch (e) {
+        console.error('Evolution: documento pendente', { orderId, arquivo: doc.slug, motivo: e?.message });
+        falhas.push(doc);
+      }
+    }
+
+    if (falhas.length) {
+      // Se a mídia falhar, o cliente ainda consegue baixar os itens pelo link privado.
+      const fallbackKey = chaveWhatsApp(orderId, 'fallback');
+      if (!(await cmd(['GET', fallbackKey]))) {
+        const links = falhas.map((a) => `• *${a.nome}*\n${linkArquivo(orderId, a.slug)}`);
+        const aviso = `Alguns documentos não puderam ser anexados agora. Você pode baixar esses PDFs com segurança pelos links abaixo:\n\n${links.join('\n\n')}\n\nOs mesmos acessos estão no seu e-mail. Se precisar de ajuda, escreva para suporte@isabellabianchi.com.br.`;
+        if (await postarEvolution(host, instance, key, 'sendText', { number: num, text: aviso })) {
+          await cmd(['SET', fallbackKey, '1', 'EX', prazoRegistro]);
+        }
+      }
+      return { enviado: false, motivo: `${falhas.length} documento(s) aguardando reenvio` };
+    }
+
+    const finalKey = chaveWhatsApp(orderId, 'concluido');
+    if (!(await cmd(['GET', finalKey]))) {
+      const recado = `✅ *Entrega concluída!* Enviamos ${documentos.length} PDFs do seu pedido acima.\n\nSe quiser baixar novamente, os links estão no seu e-mail. Bom proveito! 💚`;
+      if (!(await postarEvolution(host, instance, key, 'sendText', { number: num, text: recado }))) {
+        return { enviado: false, motivo: 'mensagem final pendente' };
+      }
+      await cmd(['SET', finalKey, '1', 'EX', prazoRegistro]);
+    }
     return { enviado: true };
-  } catch (e) { console.error('Evolution: sem conexão', e?.message); return { enviado: false, motivo: 'sem conexão' }; }
+  } catch (e) {
+    console.error('Evolution: entrega interrompida', { orderId, motivo: e?.message });
+    return { enviado: false, motivo: 'falha temporária no envio' };
+  }
 }

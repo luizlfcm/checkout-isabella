@@ -5,7 +5,7 @@ import { createHash } from 'crypto';
 import { cmd } from './redis.js';
 import { definirAcessos } from './entrega.js';
 import { mpFetch } from './mp.js';
-import { PRODUTOS, calcular, envId, metaPixelId } from './produtos.js';
+import { PRODUTOS, calcular, envId } from './produtos.js';
 import { notificarDashboard, notificarStatus } from './dashboard.js';
 import { enviarEntrega, enviarReembolso } from './email.js';
 import { cancelarRecuperacao } from './recuperacao.js';
@@ -56,7 +56,7 @@ async function anotarCapi(id, info) {
 }
 
 async function capiPurchase(reg, id) {
-  const pixel = metaPixelId(reg.produto);
+  const pixel = process.env[`META_PIXEL_ID_${envId(reg.produto)}`] || process.env.META_PIXEL_ID;
   const tok = process.env[`META_CAPI_TOKEN_${envId(reg.produto)}`] || process.env.META_CAPI_TOKEN;
   if (!pixel || !tok) { console.warn('capi: pixel/token ausente', { produto: reg.produto, temPixel: !!pixel, temToken: !!tok }); await anotarCapi(id, { resultado: 'nao_enviado', motivo: 'pixel ou token ausente', temPixel: !!pixel, temToken: !!tok }); return; }
   const sha = (v) => createHash('sha256').update(String(v).trim().toLowerCase()).digest('hex');
@@ -161,13 +161,17 @@ export async function processarPedido(orderId) {
       } catch (e) { console.error('email entrega', e); await cmd(['DEL', `chk_mail:${orderId}`]).catch(() => {}); }
     }
     if (ehReceitas(reg.produto)) {
-      const waTrava = await cmd(['SET', `chk_wa:${orderId}`, '1', 'NX', 'EX', String(60 * 60 * 24 * 90)]);
+      // O envio pode ter vários PDFs. A trava curta evita concorrência; o registro
+      // definitivo só é gravado após todos os documentos serem aceitos pela API.
+      const waFeito = await cmd(['GET', `chk_wa:${orderId}`]);
+      const waTrava = !waFeito && await cmd(['SET', `chk_wa_lock:${orderId}`, '1', 'NX', 'EX', '300']);
       if (waTrava) {
         try {
           const r = await enviarWhatsAppReceitas(reg, orderId);
-          if (!r.enviado) await cmd(['DEL', `chk_wa:${orderId}`]);
+          if (r.enviado) await cmd(['SET', `chk_wa:${orderId}`, '1', 'EX', String(60 * 60 * 24 * 90)]);
           console.log('pedido: envio WhatsApp', { orderId, enviado: r.enviado, motivo: r.motivo });
-        } catch (e) { console.error('WhatsApp de entrega', e?.message); await cmd(['DEL', `chk_wa:${orderId}`]).catch(() => {}); }
+        } catch (e) { console.error('WhatsApp de entrega', e?.message); }
+        finally { await cmd(['DEL', `chk_wa_lock:${orderId}`]).catch(() => {}); }
       }
     }
     await avisarDashboard('PURCHASE_APPROVED', orderId, reg, `chk_dash:${orderId}`);

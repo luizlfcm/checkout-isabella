@@ -7,7 +7,8 @@ checkouts independentes no mesmo projeto Vercel:
 
 - `/receitas/essencial` — **R$ 19,99**: 150 receitas, substituições e lista de compras.
 - `/receitas/premium` — **R$ 29,90**: tudo do Essencial + planner semanal,
-  30 Dias de Marmitas Práticas e 15 Lanches Saudáveis.
+  30 Dias de Marmitas Práticas, planner e listas de compras das marmitas,
+  e 15 Lanches Saudáveis.
 
 Ambos têm pagamento único e garantia de 7 dias. Layout: `receitas.html`,
 `receitas.css`, `receitas.js` e `img/receitas/`. Semelhante à PV, com imagem
@@ -29,14 +30,21 @@ marcado. IDs antigos do combo são ignorados na cobrança.
 ### Entrega protegida (R2 + Resend + Evolution API)
 
 Após a confirmação do Mercado Pago, o backend registra os guias comprados,
-envia **links pessoais de acesso vitalício** via Resend e Evolution API e permite
-downloads a partir do bucket **privado** no R2 (URL S3 assinada por 10 minutos).
+envia **links pessoais de acesso vitalício por e-mail** (Resend) e envia os **PDFs
+como documentos no WhatsApp** (Evolution API, um por vez, com nome e ordem).
+Cada documento vem do bucket **privado** no R2, por um link de download autenticado
+que emite URL S3 temporária de 10 minutos. Se a Evolution recusar um anexo, o
+comprador recebe um link de contingência no WhatsApp e a próxima verificação do
+pedido tenta apenas os anexos pendentes, preservando os já aceitos.
 Em caso de reembolso, o acesso é revogado. Acesso não depende do app FIRME.
 
-Configure as variáveis indicadas em `.env.example` nas configurações do Vercel.
-Para o Fibermaxxing, subir **ambos** os PDFs ao R2 privado e configurar
-`R2_KEY_FIBERMAXXING_30` e `R2_KEY_FIBERMAXXING_CHECKLISTS`; sua compra só pode
-ser habilitada quando os dois arquivos estiverem acessíveis.
+Configure as credenciais indicadas em `.env.example` nas configurações do Vercel.
+Os **12 nomes exatos dos PDFs já enviados** ao bucket `materiais-isabella-privado`
+estão no catálogo `api/_lib/receitas.js` e **não exigem cadastrar 12 variáveis**.
+As variáveis opcionais `R2_KEY_*` substituem o nome de cada arquivo se ele mudar.
+O Fibermaxxing sempre entrega ambos os PDFs; o Premium inclui o planner e as
+listas das marmitas. Antes de ativar, testar se **todos** os objetos existem e
+podem ser entregues, pois a verificação de configuração não consulta o bucket.
 O botão de pagamento **fica desabilitado** e `/api/pagar` devolve `503` enquanto
 `RECEITAS_ATIVAS=1` e as credenciais/objetos obrigatórios do plano não estiverem
 configurados. **Não ativar sem transações de teste e recebimento real dos PDFs**.
