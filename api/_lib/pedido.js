@@ -9,7 +9,8 @@ import { PRODUTOS, calcular, envId } from './produtos.js';
 import { notificarDashboard, notificarStatus } from './dashboard.js';
 import { enviarEntrega, enviarReembolso } from './email.js';
 import { cancelarRecuperacao } from './recuperacao.js';
-import { ehReceitas, definirAcessoReceitas, enviarWhatsAppReceitas } from './receitas.js';
+import { ehReceitas, definirAcessoReceitas } from './receitas.js';
+import { enfileirarWhatsApp } from './fila-whatsapp.js';
 
 const APROVADO = ['processed', 'accredited'];
 const REEMBOLSO = ['refunded', 'charged_back', 'chargeback']; // reembolso parcial NÃO remove acesso
@@ -161,18 +162,11 @@ export async function processarPedido(orderId) {
       } catch (e) { console.error('email entrega', e); await cmd(['DEL', `chk_mail:${orderId}`]).catch(() => {}); }
     }
     if (ehReceitas(reg.produto)) {
-      // O envio pode ter vários PDFs. A trava curta evita concorrência; o registro
-      // definitivo só é gravado após todos os documentos serem aceitos pela API.
-      const waFeito = await cmd(['GET', `chk_wa:${orderId}`]);
-      const waTrava = !waFeito && await cmd(['SET', `chk_wa_lock:${orderId}`, '1', 'NX', 'EX', '300']);
-      if (waTrava) {
-        try {
-          const r = await enviarWhatsAppReceitas(reg, orderId);
-          if (r.enviado) await cmd(['SET', `chk_wa:${orderId}`, '1', 'EX', String(60 * 60 * 24 * 90)]);
-          console.log('pedido: envio WhatsApp', { orderId, enviado: r.enviado, motivo: r.motivo });
-        } catch (e) { console.error('WhatsApp de entrega', e?.message); }
-        finally { await cmd(['DEL', `chk_wa_lock:${orderId}`]).catch(() => {}); }
-      }
+      // A aprovação não espera a Evolution enviar até 12 PDFs. O QStash
+      // persiste a tarefa, enquanto a entrega idempotente roda em outra função.
+      // Falha ao colocar na fila lança erro para permitir reprocessar o pedido.
+      const fila = await enfileirarWhatsApp(orderId);
+      console.log('pedido: WhatsApp agendado', { orderId, ...fila });
     }
     await avisarDashboard('PURCHASE_APPROVED', orderId, reg, `chk_dash:${orderId}`);
   } else if (status === 'reembolsado') {

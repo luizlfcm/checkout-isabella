@@ -47,6 +47,7 @@ const CONFIG_ENV = [
   'R2_ACCOUNT_ID', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY',
   'RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL',
   'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE',
+  'QSTASH_TOKEN', 'QSTASH_CURRENT_SIGNING_KEY', 'QSTASH_NEXT_SIGNING_KEY',
 ];
 
 // Não cobrar enquanto não for possível enviar ambos os canais e cada PDF vendido.
@@ -188,7 +189,7 @@ async function postarEvolution(host, instance, key, rota, corpo) {
   return r.ok;
 }
 
-export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardarEnvio } = {}) {
+export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardarEnvio, acessoAtivo } = {}) {
   const host = String(process.env.EVOLUTION_API_URL || '').replace(/\/$/, '');
   const instance = String(process.env.EVOLUTION_INSTANCE || '');
   const key = process.env.EVOLUTION_API_KEY;
@@ -220,6 +221,10 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
       const arquivoKey = chaveWhatsApp(orderId, doc.slug);
       if (await cmd(['GET', arquivoKey])) continue;
       try {
+        // O direito pode ser revogado por reembolso enquanto a fila executa.
+        if (acessoAtivo && !(await acessoAtivo(doc.slug))) {
+          return { enviado: false, motivo: 'acesso revogado durante a entrega' };
+        }
         // Só espera entre anexos efetivamente tentados nesta execução. Em um
         // reenvio, não atrasa por documentos já aceitos e não os duplica.
         if (tentativasDeAnexo > 0) await aguardar(intervaloEntrePdfsMs);

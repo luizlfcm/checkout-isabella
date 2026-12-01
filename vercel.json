@@ -1,5 +1,9 @@
 {
+  "functions": {
+    "api/processar-entrega.js": { "maxDuration": 300 }
+  },
   "rewrites": [
+    { "source": "/api/processar-entrega/:pedido", "destination": "/api/processar-entrega?pedido=:pedido" },
     { "source": "/arquivo/:token/:nome", "destination": "/api/baixar-receitas?t=:token" },
     { "source": "/receitas/essencial", "destination": "/receitas.html" },
     { "source": "/receitas/premium", "destination": "/receitas.html" },
