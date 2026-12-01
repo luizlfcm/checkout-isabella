@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PRODUTOS, calcular } from '../api/_lib/produtos.js';
-import { ARQUIVOS, arquivosDaCompra, entregaPronta, tokenArquivo, decodificarToken, assinarUrlR2 } from '../api/_lib/receitas.js';
+import { ARQUIVOS, arquivosDaCompra, entregaPronta, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas } from '../api/_lib/receitas.js';
 import pagar from '../api/pagar.js';
 import webhook from '../api/mp-webhook.js';
 
@@ -35,13 +35,36 @@ test('cada extra é cobrado uma vez sem combo, mesmo com ID antigo', () => {
 
 test('planos e bumps liberam apenas os PDFs comprados', () => {
   assert.deepEqual(arquivosDaCompra('receitas_essencial').map((a) => a.slug), ['receitas150', 'substituicoes', 'lista']);
-  assert.deepEqual(arquivosDaCompra('receitas_premium').map((a) => a.slug), ['receitas150', 'substituicoes', 'lista', 'planner', 'marmitas', 'lanches']);
+  assert.deepEqual(arquivosDaCompra('receitas_premium').map((a) => a.slug), ['receitas150', 'substituicoes', 'lista', 'planner', 'marmitas', 'plannerMarmitas', 'listasMarmitas', 'lanches']);
   const completos = arquivosDaCompra('receitas_premium', ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30']);
-  assert.equal(completos.length, 10);
-  assert.equal(new Set(completos.map((a) => a.slug)).size, 10);
+  assert.equal(completos.length, 12);
+  assert.equal(new Set(completos.map((a) => a.slug)).size, 12);
   assert.ok(completos.some((a) => a.slug === 'fibermaxxing30'));
   assert.ok(completos.some((a) => a.slug === 'fibermaxxingChecklist'));
   assert.deepEqual(arquivosDaCompra('firme'), []);
+});
+
+test('WhatsApp explica como baixar e separa os materiais de cada plano', () => {
+  const old = keep(['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL']);
+  try {
+    process.env.RECEITAS_DOWNLOAD_SECRET = 'abcdef0123456789abcdef0123456789abcdef';
+    process.env.CHECKOUT_URL = 'https://pagamento.exemplo.com.br';
+    const pedido = 'ORD01HRYFWNYRE1MR1E60MW3X0T2P';
+    const basico = mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_essencial', bumps: [] }, pedido);
+    assert.match(basico, /Pagamento confirmado!/);
+    assert.match(basico, /toque no link/);
+    assert.match(basico, /MATERIAIS PRINCIPAIS/);
+    assert.doesNotMatch(basico, /BÔNUS DO PREMIUM|EXTRAS QUE VOCÊ ADICIONOU/);
+    assert.equal((basico.match(/\/api\/baixar-receitas\?t=/g) || []).length, 3);
+    const premium = mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_premium', bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'] }, pedido);
+    assert.match(premium, /BÔNUS DO PREMIUM/);
+    assert.match(premium, /Planner das Marmitas/);
+    assert.match(premium, /Listas de Compras das Marmitas/);
+    assert.match(premium, /EXTRAS QUE VOCÊ ADICIONOU/);
+    assert.equal((premium.match(/\/api\/baixar-receitas\?t=/g) || []).length, 12);
+    assert.doesNotMatch(premium, /\.r2\.cloudflarestorage\.com/);
+    assert.equal(mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_essencial' }, ''), '');
+  } finally { restore(old); }
 });
 
 test('checkout não aceita pagamentos sem entrega integralmente configurada', () => {
