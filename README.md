@@ -27,11 +27,14 @@ combo, desconto automático, nem vínculo entre as três seleções. O comprador
 pode levar 1, 2 ou 3 extras; o servidor cobra a soma exata. Nenhum bump vem
 marcado. IDs antigos do combo são ignorados na cobrança.
 
-### Entrega protegida (R2 + Resend + Evolution API)
+### Entrega protegida (R2 + Resend + Evolution API + QStash)
 
 Após a confirmação do Mercado Pago, o backend registra os guias comprados,
-envia **links pessoais de acesso vitalício por e-mail** (Resend) e envia os **PDFs
-como documentos no WhatsApp** (Evolution API, um por vez, com nome e ordem).
+envia **links pessoais de acesso vitalício por e-mail** (Resend) e **agenda a
+entrega dos PDFs no WhatsApp numa fila durável QStash**. A confirmação do Mercado
+Pago não aguarda a Evolution transmitir até 12 PDFs. O worker autenticado
+`/api/processar-entrega` envia os documentos separadamente, com nome e ordem,
+e retorna falha para que o QStash tente novamente sem repetir anexos já aceitos.
 Entre documentos consecutivos há uma pausa fixa de 1,5 segundo para reduzir
 rajadas de anexos. Não há simulação de atividade humana nem garantia contra
 bloqueios; a entrega permanece transacional e depende do consentimento do cliente.
@@ -42,6 +45,16 @@ pedido tenta apenas os anexos pendentes, preservando os já aceitos.
 Em caso de reembolso, o acesso é revogado. Acesso não depende do app FIRME.
 
 Configure as credenciais indicadas em `.env.example` nas configurações do Vercel.
+**Novidade obrigatória para novas vendas:** crie uma fila QStash na conta Upstash e
+cadastre `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY` e
+`QSTASH_NEXT_SIGNING_KEY` em **Production**. Elas são **diferentes**
+dos tokens Redis já instalados. Após salvar, faça um **redeploy**.
+A fila é usada **somente para 150 Almoços Fitness**; o FIRME, a recuperação,
+o fluxo do Mercado Pago, os preços e os order bumps não mudaram. Caso uma
+chamada da Evolution falhe, o QStash tenta novamente; a confirmação do
+pagamento permanece registrada e o e-mail já oferece os links pessoais.
+Confira entregas pendentes/falhas no painel QStash e nos logs da Vercel.
+Não ativar o checkout de receitas enquanto faltar essa configuração.
 Os **12 nomes exatos dos PDFs já enviados** ao bucket `materiais-isabella-privado`
 estão no catálogo `api/_lib/receitas.js` e **não exigem cadastrar 12 variáveis**.
 As variáveis opcionais `R2_KEY_*` substituem o nome de cada arquivo se ele mudar.
@@ -96,9 +109,13 @@ uma nova verificação, evitando disparos acidentais.
 
 A API confirmar aceitação não garante que o WhatsApp entregou ou que o e-mail
 caiu na caixa principal: **abra os 3 PDFs no aparelho** e os links do e-mail.
-Depois do teste, defina `TESTE_ENTREGA_ATIVO=0` e faça novo deploy. O próximo
-passo é testar cobrança real de baixo valor (Pix e cartão) e o webhook, com
-autorização expressa, antes de colocar `RECEITAS_ATIVAS=1`.
+Depois do teste, defina `TESTE_ENTREGA_ATIVO=0` e faça novo deploy.
+**A página de teste ainda envia diretamente pela Evolution** para comprovar
+os anexos, sem simular uma compra. O próximo passo é validar a **fila QStash
+em uma transação real autorizada de Pix e cartão**: conferir que o webhook
+responde rapidamente, o e-mail chega e o worker entrega a seleção exata,
+incluindo 12 PDFs no Premium com os três extras. **Não habilitar**
+`RECEITAS_ATIVAS=1` antes dessa homologação real.
 
 ---
 
