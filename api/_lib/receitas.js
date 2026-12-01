@@ -156,10 +156,15 @@ export function mensagemWhatsAppReceitas(reg, orderId) {
   const quantidade = arquivosDaCompra(reg.produto, reg.bumps).length;
   const nome = String(reg.nome || '').trim().split(/\s+/)[0].replace(/[\r\n*~_`]/g, '').slice(0, 35) || 'tudo bem';
   const plano = reg.produto === 'receitas_premium' ? 'Premium' : 'Essencial';
-  return `Olá, ${nome}! 💚\n\n*Pagamento confirmado!* Seu *150 Almoços Fitness — ${plano}* já está liberado.\n\n` +
+  const abertura = reg.testeEntrega === true
+    ? '*TESTE DE ENTREGA* 🧪\nEsta é uma verificação técnica. *Nenhuma compra foi realizada e nenhum valor foi cobrado.*'
+    : `*Pagamento confirmado!* Seu *150 Almoços Fitness — ${plano}* já está liberado.`;
+  return `Olá, ${nome}! 💚\n\n${abertura}\n\n` +
     `📚 *Você receberá ${quantidade} ${quantidade === 1 ? 'arquivo PDF' : 'arquivos PDF'} aqui no WhatsApp*, como documentos separados. Eles chegarão a seguir, um por um.\n\n` +
     `📲 *Como usar:* toque no documento, abra o PDF e salve no celular. Você pode consultar as receitas quando quiser.\n\n` +
-    `📧 Enviamos também links pessoais de download para o e-mail informado no pagamento. Guarde esse e-mail para baixar novamente.\n` +
+    (reg.testeEntrega === true
+      ? `📧 No e-mail de teste, você receberá links para conferir os downloads (válidos por 48 horas).\n`
+      : `📧 Enviamos também links pessoais de download para o e-mail informado no pagamento. Guarde esse e-mail para baixar novamente.\n`) +
     `❓ Dúvidas? suporte@isabellabianchi.com.br\n\n` +
     `*Equipe Pulso* · Isabella Bianchi`;
 }
@@ -172,7 +177,9 @@ async function postarEvolution(host, instance, key, rota, corpo) {
     method: 'POST',
     headers: { apikey: key, 'Content-Type': 'application/json' },
     body: JSON.stringify(corpo),
-    signal: AbortSignal.timeout(20000),
+    // O ebook principal tem quase 40 MB: a Evolution precisa de tempo para
+    // obter o PDF do R2 antes de responder à chamada de mídia.
+    signal: AbortSignal.timeout(rota === 'sendMedia' ? 75000 : 20000),
   });
   return r.ok;
 }
@@ -189,7 +196,7 @@ export async function enviarWhatsAppReceitas(reg, orderId) {
   const arquivos = arquivosDaCompra(reg.produto, reg.bumps);
   const documentos = arquivos.map((item, i) => ({
     ...item, ordem: i + 1, url: urlDocumentoWhatsApp(orderId, item.slug),
-    nomeArquivo: String(process.env[ARQUIVOS[item.slug].env] || '').split('/').pop(),
+    nomeArquivo: chaveObjetoR2(item.slug).split('/').pop(),
   }));
   if (documentos.some((a) => !a.url)) return { enviado: false, motivo: 'documentos privados não configurados' };
 
@@ -239,7 +246,9 @@ export async function enviarWhatsAppReceitas(reg, orderId) {
 
     const finalKey = chaveWhatsApp(orderId, 'concluido');
     if (!(await cmd(['GET', finalKey]))) {
-      const recado = `✅ *Entrega concluída!* Enviamos ${documentos.length} PDFs do seu pedido acima.\n\nSe quiser baixar novamente, os links estão no seu e-mail. Bom proveito! 💚`;
+      const recado = reg.testeEntrega === true
+        ? `✅ *Teste concluído!* A Evolution aceitou o envio dos ${documentos.length} PDFs. Confira se todos chegaram e abrem corretamente no celular. 💚`
+        : `✅ *Entrega concluída!* Enviamos ${documentos.length} PDFs do seu pedido acima.\n\nSe quiser baixar novamente, os links estão no seu e-mail. Bom proveito! 💚`;
       if (!(await postarEvolution(host, instance, key, 'sendText', { number: num, text: recado }))) {
         return { enviado: false, motivo: 'mensagem final pendente' };
       }
