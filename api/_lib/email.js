@@ -69,16 +69,17 @@ async function enviarEntregaReceitas(reg, orderId) {
   const teste = reg.testeEntrega === true;
   const primeiro = primeiroNome(reg.nome);
   const titulo = reg.produto === 'receitas_premium' ? '150 Almoços Fitness Premium' : '150 Almoços Fitness Essencial';
-  const lista = links.map(([nome, url]) => `<li style="padding:5px 0"><a href="${esc(url)}" style="color:#176b46;font-weight:bold">${esc(nome)}</a></li>`).join('');
+  const lista = links.map(([nome, url]) => `<li style="padding:7px 0"><a href="${esc(url)}" style="color:#176b46;font-weight:bold">Baixar PDF: ${esc(nome)}</a></li>`).join('');
   const abertura = teste
     ? `<p><b>Este é um teste técnico de entrega.</b> Nenhuma compra foi feita e nenhum valor foi cobrado. Estamos verificando os links do <b>${esc(titulo)}</b>.</p>`
     : `<p>Seu pagamento foi confirmado. Obrigada por escolher o <b>${esc(titulo)}</b>.</p>`;
   const miolo = `<p>Olá${primeiro ? ', ' + esc(primeiro) : ''}!</p>${abertura}
-  <p>Seus materiais digitais estão disponíveis nos links abaixo:</p><ul style="padding-left:22px">${lista}</ul>
+  <p><b>Como acessar seus materiais:</b> toque ou clique nos links verdes abaixo para abrir ou baixar cada PDF. Depois, você pode salvá-los no celular ou computador.</p>
+  <ul style="padding-left:22px">${lista}</ul>
   <p>${teste ? 'Estes links de homologação expiram em 48 horas. Confira se os PDFs abrem no celular ou computador.' : 'Você pode guardar este e-mail e baixar seus guias quando precisar, pelo celular ou computador.'}</p>
   <p style="font-size:14px;color:#536171">O conteúdo é digital (PDF), não são marmitas prontas. Os arquivos PDF são enviados separadamente no WhatsApp; por e-mail, você recebe estes links pessoais.</p>
   <p style="font-size:13px">${teste ? 'Dúvidas sobre este teste?' : 'Dúvidas ou garantia de 7 dias?'} Responda este e-mail ou escreva para <a href="mailto:suporte@isabellabianchi.com.br">suporte@isabellabianchi.com.br</a>.</p>`;
-  const plain = `Olá${primeiro ? ', '+primeiro : ''}! ${teste ? 'TESTE de entrega, sem compra ou cobrança.' : `Seu pagamento de ${titulo} foi confirmado.`}\n\nSeus materiais em PDF:\n${links.map(([a,b]) => `${a}: ${b}`).join('\n')}\n\nSuporte: suporte@isabellabianchi.com.br`;
+  const plain = `Olá${primeiro ? ', '+primeiro : ''}! ${teste ? 'TESTE de entrega, sem compra ou cobrança.' : `Seu pagamento de ${titulo} foi confirmado.`}\n\nCOMO ACESSAR: clique nos links abaixo para abrir ou baixar cada PDF e salvá-lo no celular ou computador.\n\n${links.map(([a,b]) => `Baixar PDF: ${a}\n${b}`).join('\n\n')}\n\nSuporte: suporte@isabellabianchi.com.br`;
   return resend(reg.email, `${teste ? '[TESTE] ' : ''}${titulo} — seus materiais estão aqui`, molduraReceitas(teste ? 'Teste de entrega de materiais' : 'Sua compra foi confirmada!', miolo), plain, '', 'suporte@isabellabianchi.com.br');
 }
 
