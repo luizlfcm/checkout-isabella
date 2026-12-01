@@ -30,9 +30,12 @@ marcado. IDs antigos do combo são ignorados na cobrança.
 ### Entrega protegida (R2 + Resend + Evolution API)
 
 Após a confirmação do Mercado Pago, o backend registra os guias comprados,
-envia **links pessoais de acesso vitalício** via Resend e Evolution API (WhatsApp
-com seções para materiais principais, bônus e extras, e instruções de download) e permite
-downloads a partir do bucket **privado** no R2 (URL S3 assinada por 10 minutos).
+envia **links pessoais de acesso vitalício por e-mail** (Resend) e envia os **PDFs
+como documentos no WhatsApp** (Evolution API, um por vez, com nome e ordem).
+Cada documento vem do bucket **privado** no R2, por um link de download autenticado
+que emite URL S3 temporária de 10 minutos. Se a Evolution recusar um anexo, o
+comprador recebe um link de contingência no WhatsApp e a próxima verificação do
+pedido tenta apenas os anexos pendentes, preservando os já aceitos.
 Em caso de reembolso, o acesso é revogado. Acesso não depende do app FIRME.
 
 Configure as variáveis indicadas em `.env.example` nas configurações do Vercel.
