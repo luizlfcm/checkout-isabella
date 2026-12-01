@@ -33,11 +33,11 @@ Reembolso em até ${GARANTIA()} dias · Pagamento e demais assuntos: <a href="ma
 
 const botao = (href, rotulo) => `<p style="margin:24px 0 4px;text-align:center"><a href="${esc(href)}" style="display:inline-block;background:${COR};color:#fff;text-decoration:none;font-weight:700;padding:14px 26px;border-radius:14px;font-size:16px">${esc(rotulo)}</a></p>`;
 
-async function resend(to, subject, html, text, agendarEm = '') {
+async function resend(to, subject, html, text, agendarEm = '', replyTo = CONTATO()) {
   const key = process.env.RESEND_API_KEY;
   if (!key) return { enviado: false, motivo: 'resend não configurado' };
   const de = process.env.EMAIL_FROM || process.env.EMAIL_REMETENTE || 'Isabella Bianchi <noreply@send.isabellabianchi.com.br>';
-  const body = { from: de, to: [to], subject, html, text, reply_to: CONTATO() };
+  const body = { from: de, to: [to], subject, html, text, reply_to: replyTo };
   if (agendarEm) body.scheduled_at = agendarEm; // ISO 8601; o Resend aceita até 30 dias à frente
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -66,16 +66,20 @@ function molduraReceitas(titulo, miolo) {
 async function enviarEntregaReceitas(reg, orderId) {
   const links = arquivosDaCompra(reg.produto, reg.bumps).map((a) => [a.nome, linkArquivo(orderId, a.slug)]);
   if (!orderId || links.some((a) => !a[1])) return { enviado: false, motivo: 'links de entrega incompletos' };
+  const teste = reg.testeEntrega === true;
   const primeiro = primeiroNome(reg.nome);
   const titulo = reg.produto === 'receitas_premium' ? '150 Almoços Fitness Premium' : '150 Almoços Fitness Essencial';
   const lista = links.map(([nome, url]) => `<li style="padding:5px 0"><a href="${esc(url)}" style="color:#176b46;font-weight:bold">${esc(nome)}</a></li>`).join('');
-  const miolo = `<p>Olá${primeiro ? ', ' + esc(primeiro) : ''}! Seu pagamento foi confirmado. Obrigada por escolher o <b>${esc(titulo)}</b>.</p>
+  const abertura = teste
+    ? `<p><b>Este é um teste técnico de entrega.</b> Nenhuma compra foi feita e nenhum valor foi cobrado. Estamos verificando os links do <b>${esc(titulo)}</b>.</p>`
+    : `<p>Seu pagamento foi confirmado. Obrigada por escolher o <b>${esc(titulo)}</b>.</p>`;
+  const miolo = `<p>Olá${primeiro ? ', ' + esc(primeiro) : ''}!</p>${abertura}
   <p>Seus materiais digitais estão disponíveis nos links abaixo:</p><ul style="padding-left:22px">${lista}</ul>
-  <p>Você pode guardar este e-mail e baixar seus guias quando precisar, pelo celular ou computador.</p>
-  <p style="font-size:14px;color:#536171">O conteúdo é digital (PDF), não são marmitas prontas. Também enviaremos os links para o WhatsApp informado no pagamento.</p>
-  <p style="font-size:13px">Dúvidas ou garantia de 7 dias? Responda este e-mail ou escreva para <a href="mailto:suporte@isabellabianchi.com.br">suporte@isabellabianchi.com.br</a>.</p>`;
-  const plain = `Olá${primeiro ? ', '+primeiro : ''}! Seu pagamento de ${titulo} foi confirmado.\n\nSeus materiais em PDF:\n${links.map(([a,b]) => `${a}: ${b}`).join('\n')}\n\nSuporte e garantia de 7 dias: suporte@isabellabianchi.com.br`;
-  return resend(reg.email, `${titulo} — seus materiais estão aqui`, molduraReceitas('Sua compra foi confirmada!', miolo), plain);
+  <p>${teste ? 'Estes links de homologação expiram em 48 horas. Confira se os PDFs abrem no celular ou computador.' : 'Você pode guardar este e-mail e baixar seus guias quando precisar, pelo celular ou computador.'}</p>
+  <p style="font-size:14px;color:#536171">O conteúdo é digital (PDF), não são marmitas prontas. Os arquivos PDF são enviados separadamente no WhatsApp; por e-mail, você recebe estes links pessoais.</p>
+  <p style="font-size:13px">${teste ? 'Dúvidas sobre este teste?' : 'Dúvidas ou garantia de 7 dias?'} Responda este e-mail ou escreva para <a href="mailto:suporte@isabellabianchi.com.br">suporte@isabellabianchi.com.br</a>.</p>`;
+  const plain = `Olá${primeiro ? ', '+primeiro : ''}! ${teste ? 'TESTE de entrega, sem compra ou cobrança.' : `Seu pagamento de ${titulo} foi confirmado.`}\n\nSeus materiais em PDF:\n${links.map(([a,b]) => `${a}: ${b}`).join('\n')}\n\nSuporte: suporte@isabellabianchi.com.br`;
+  return resend(reg.email, `${teste ? '[TESTE] ' : ''}${titulo} — seus materiais estão aqui`, molduraReceitas(teste ? 'Teste de entrega de materiais' : 'Sua compra foi confirmada!', miolo), plain, '', 'suporte@isabellabianchi.com.br');
 }
 
 export async function enviarEntrega(reg, orderId = '') {
@@ -132,7 +136,7 @@ export async function enviarReembolso(reg) {
   if (ehReceitas(reg.produto)) {
     const titulo = reg.produto === 'receitas_premium' ? '150 Almoços Fitness Premium' : '150 Almoços Fitness Essencial';
     const miolo = `<p>O reembolso do seu pedido de <b>${esc(titulo)}</b> foi registrado. Os links de acesso deste pedido foram desativados.</p><p>Se precisar de ajuda, escreva para <a href="mailto:suporte@isabellabianchi.com.br">suporte@isabellabianchi.com.br</a>.</p>`;
-    return resend(reg.email, `Reembolso registrado — ${titulo}`, molduraReceitas('Reembolso registrado', miolo), `O reembolso do seu pedido de ${titulo} foi registrado. Suporte: suporte@isabellabianchi.com.br`);
+    return resend(reg.email, `Reembolso registrado — ${titulo}`, molduraReceitas('Reembolso registrado', miolo), `O reembolso do seu pedido de ${titulo} foi registrado. Suporte: suporte@isabellabianchi.com.br`, '', 'suporte@isabellabianchi.com.br');
   }
   const p = PRODUTOS[reg.produto];
   if (!p) return { enviado: false, motivo: 'produto desconhecido' };

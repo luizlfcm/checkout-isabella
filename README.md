@@ -63,6 +63,32 @@ Cloud API, conforme a instalação existente).
 
 Verificações locais: `npm test` e `npm run check` (sem chamar Mercado Pago real).
 
+### Testar entrega sem cobrar
+
+Para validar as integrações reais antes de abrir a oferta, há uma página administrativa
+em `/testar-entrega.html`, protegida por chave e **desabilitada por padrão**.
+Configure **somente em Production** as variáveis abaixo no Vercel:
+
+- `TESTE_ENTREGA_ATIVO=1` (temporariamente; vendas continuam com `RECEITAS_ATIVAS=0`);
+- `TESTE_ENTREGA_SECRET`: segredo aleatório forte de pelo menos 32 caracteres, **diferente** de todas as demais chaves;
+- `TESTE_ENTREGA_EMAIL`: e-mail pessoal autorizado a receber o teste;
+- `TESTE_ENTREGA_WHATSAPP`: telefone com DDD, preferencialmente em formato `55DDDNÚMERO`.
+
+Depois do redeploy, abra a página e clique primeiro em **Verificar conexões**.
+A verificação lê somente um byte de cada um dos 12 PDFs no R2, confere Redis
+e a instância conectada na Evolution e valida a existência da configuração Resend.
+**Não envia nenhuma mensagem** e não chama o Mercado Pago. Se tudo estiver verde,
+o botão seguinte exige confirmação antes do envio para os dois destinatários do
+Vercel: **3 PDFs do Essencial pelo WhatsApp** e **e-mail com 3 links pessoais**.
+Ambos contêm a indicação explícita *TESTE — sem compra/cobrança*. Um direito de
+acesso de teste expira em 48 horas; há limite de um teste a cada hora.
+
+A API confirmar aceitação não garante que o WhatsApp entregou ou que o e-mail
+caiu na caixa principal: **abra os 3 PDFs no aparelho** e os links do e-mail.
+Depois do teste, defina `TESTE_ENTREGA_ATIVO=0` e faça novo deploy. O próximo
+passo é testar cobrança real de baixo valor (Pix e cartão) e o webhook, com
+autorização expressa, antes de colocar `RECEITAS_ATIVAS=1`.
+
 ---
 
 Checkout próprio do Programa FIRME (Pix e cartão, Mercado Pago Orders), derivado do checkout-luveris.

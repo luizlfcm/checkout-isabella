@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Homologação de entrega · Pulso</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;color:#152d32;background:#f5f7f5}
+    *{box-sizing:border-box}body{margin:0;padding:24px 16px}
+    main{max-width:560px;margin:30px auto;background:#fff;border:1px solid #dfe8e3;border-radius:24px;box-shadow:0 16px 42px #0a2d2410;padding:clamp(20px,5vw,36px)}
+    .brand{font-size:13px;font-weight:800;letter-spacing:.18em;color:#187e54}
+    h1{font-size:clamp(26px,5.5vw,34px);line-height:1.18;margin:16px 0 12px;color:#0a2734}
+    p,li{line-height:1.55}p{color:#506068}
+    .note{border-left:4px solid #d29e39;background:#fff8e7;border-radius:0 12px 12px 0;padding:12px 16px;color:#75521a;margin:20px 0}
+    label{display:block;font-weight:700;font-size:14px;margin:22px 0 8px}
+    input{width:100%;font-size:16px;padding:14px 16px;border:1px solid #cad6d0;border-radius:12px;background:#fbfdfc;outline-offset:3px}
+    .actions{display:grid;gap:12px;margin:20px 0}
+    button{border:0;border-radius:14px;padding:16px;font-size:16px;font-weight:800;cursor:pointer;transition:transform .1s ease,background .2s}
+    button:active{transform:scale(.98)}button:disabled{opacity:.45;cursor:not-allowed;transform:none}
+    .check{background:#0c2b3a;color:#fff}.send{background:#137846;color:#fff}
+    #resultado{white-space:pre-wrap;overflow-wrap:anywhere;background:#f0f5f2;color:#243d37;border-radius:14px;padding:16px;min-height:70px;font-size:14px;line-height:1.6}
+    .foot{font-size:13px;color:#64756d}
+  </style>
+</head>
+<body>
+<main>
+  <div class="brand">PULSO · ÁREA DE HOMOLOGAÇÃO</div>
+  <h1>Teste protegido de entrega</h1>
+  <p>Verifique os arquivos no Cloudflare R2, a conexão do WhatsApp e o acesso ao Redis antes de enviar qualquer material.</p>
+  <div class="note"><strong>Sem cobranças:</strong> esta página não cria pedidos no Mercado Pago. As vendas continuam desligadas. O envio só acontece depois de uma confirmação sua.</div>
+  <label for="segredo">Chave temporária do teste (Vercel)</label>
+  <input id="segredo" type="password" autocomplete="off" spellcheck="false" placeholder="Digite a chave TESTE_ENTREGA_SECRET">
+  <div class="actions">
+    <button class="check" id="verificar" type="button">1. Verificar conexões e os 12 PDFs</button>
+    <button class="send" id="enviar" type="button" disabled>2. Autorizar envio de teste</button>
+  </div>
+  <div id="resultado" role="status" aria-live="polite">Ainda não foi realizada nenhuma verificação.</div>
+  <p class="foot">O teste de envio usa os destinatários definidos nas variáveis privadas do Vercel, envia 3 PDFs do Essencial pelo WhatsApp e links pelo e-mail. As mensagens são identificadas como teste. Os links expiram em 48 horas e há limite de um envio por hora.</p>
+</main>
+<script>
+  const chave=document.getElementById('segredo');
+  const verificar=document.getElementById('verificar');
+  const enviar=document.getElementById('enviar');
+  const resultado=document.getElementById('resultado');
+  async function executar(acao){
+    if(!chave.value.trim()){resultado.textContent='Informe a chave do teste cadastrada no Vercel.';return;}
+    verificar.disabled=true;enviar.disabled=true;
+    resultado.textContent=acao==='verificar'?'Verificando configurações e arquivos...':'Enviando. Aguarde sem fechar a página...';
+    try{
+      const r=await fetch('/api/testar-entrega',{
+        method:'POST',headers:{'Content-Type':'application/json','x-test-secret':chave.value},
+        body:JSON.stringify({acao,confirmacao:acao==='enviar'?'AUTORIZO_O_ENVIO_DE_TESTE':''}),
+        cache:'no-store',
+      });
+      const data=await r.json();
+      if(acao==='verificar' && r.ok){
+        resultado.textContent=[
+          `R2: ${data.r2?.encontrados}/${data.r2?.total} arquivos acessíveis`,
+          `WhatsApp / Evolution: ${data.evolution?'conectada':'não conectada'}`,
+          `Redis / Upstash: ${data.redis?'funcionando':'com falha'}`,
+          `Resend: ${data.emailConfigurado?'configurado (envio ainda não testado)':'incompleto'}`,
+          `Links privados: ${data.downloadConfigurado?'configurados':'incompletos'}`,
+          `Destinatários de teste: ${data.destinos?'configurados':'incompletos'}`,
+          data.ok?'Pronto para o envio de teste.':'Não enviar ainda: corrija os itens pendentes.',
+          ...(data.r2?.pendentes||[]).map(x=>`PDF pendente: ${x.arquivo} (HTTP ${x.http})`),
+        ].join('\n');
+        enviar.disabled=!data.ok;
+      } else {
+        resultado.textContent=data.ok?
+          `Envio solicitado.\nE-mail: ${data.email}\nWhatsApp: ${data.whatsapp}\nPDFs: ${data.totalPdf}.\n${data.aviso}\nVerifique o recebimento no celular e na caixa de entrada.`:
+          `${data.error||'Teste não confirmado.'}\n${data.email||''}\n${data.whatsapp||''}`;
+      }
+    }catch{resultado.textContent='Falha de rede. Verifique os logs na Vercel e tente mais tarde.';}
+    finally{verificar.disabled=false;}
+  }
+  verificar.addEventListener('click',()=>executar('verificar'));
+  enviar.addEventListener('click',()=>{
+    if(!window.confirm('Confirma o envio REAL de mensagens para o WhatsApp e e-mail de teste cadastrados no Vercel? Nenhuma cobrança será criada.'))return;
+    executar('enviar');
+  });
+</script>
+</body>
+</html>
