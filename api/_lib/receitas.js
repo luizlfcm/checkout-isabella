@@ -97,6 +97,18 @@ export function linkArquivo(id, slug) {
   return base && tok ? `${base}/api/baixar-receitas?t=${encodeURIComponent(tok)}` : '';
 }
 
+// A Evolution API identifica o MIME pela extensão da URL. O caminho termina em
+// .pdf e o rewrite da Vercel o direciona ao mesmo download autenticado.
+export function urlDocumentoWhatsApp(id, slug) {
+  const obj = ARQUIVOS[slug];
+  if (!obj) return '';
+  const nomeArquivo = String(process.env[obj.env] || '').split('/').pop();
+  const base = String(process.env.CHECKOUT_URL || '').replace(/\/$/, '');
+  const token = tokenArquivo(id, slug);
+  if (!base.startsWith('https://') || !token || !/\.pdf$/i.test(nomeArquivo)) return '';
+  return `${base}/arquivo/${encodeURIComponent(token)}/${encodeURIComponent(nomeArquivo)}`;
+}
+
 const enc = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 const hmac = (key, str) => createHmac('sha256', key).update(str).digest();
@@ -133,31 +145,28 @@ export function assinarUrlR2(slug, agora = new Date()) {
 
 export function mensagemWhatsAppReceitas(reg, orderId) {
   if (!ehReceitas(reg.produto) || !orderId) return '';
-  const arquivos = arquivosDaCompra(reg.produto, reg.bumps);
-  const listar = (itens) => itens.map((item) => {
-    const link = linkArquivo(orderId, item.slug);
-    return link ? `• *${item.nome}*\n${link}` : '';
-  });
-  const principal = listar(arquivos.filter((a) => ['receitas150', 'substituicoes', 'lista'].includes(a.slug)));
-  const premium = listar(arquivos.filter((a) => ['planner', 'marmitas', 'plannerMarmitas', 'listasMarmitas', 'lanches'].includes(a.slug)));
-  const extras = listar(arquivos.filter((a) => ['airfryer60', 'sobremesas60', 'fibermaxxing30', 'fibermaxxingChecklist'].includes(a.slug)));
-  if ([...principal, ...premium, ...extras].some((linha) => !linha)) return '';
-
+  const quantidade = arquivosDaCompra(reg.produto, reg.bumps).length;
   const nome = String(reg.nome || '').trim().split(/\s+/)[0].replace(/[\r\n*~_`]/g, '').slice(0, 35) || 'tudo bem';
   const plano = reg.produto === 'receitas_premium' ? 'Premium' : 'Essencial';
-  const secoes = [
-    `📗 *MATERIAIS PRINCIPAIS*\n${principal.join('\n\n')}`,
-    ...(premium.length ? [`🎁 *BÔNUS DO PREMIUM*\n${premium.join('\n\n')}`] : []),
-    ...(extras.length ? [`✨ *EXTRAS QUE VOCÊ ADICIONOU*\n${extras.join('\n\n')}`] : []),
-  ];
-
   return `Olá, ${nome}! 💚\n\n*Pagamento confirmado!* Seu *150 Almoços Fitness — ${plano}* já está liberado.\n\n` +
-    `📲 *Como receber seus PDFs:* toque no link abaixo de cada título para abrir e salvar o arquivo no celular.\n\n` +
-    secoes.join('\n\n') +
-    `\n\n✅ *Guarde esta mensagem:* os links pessoais continuam disponíveis para você baixar novamente quando precisar.\n` +
-    `📧 Também enviamos os acessos para o e-mail informado na compra.\n` +
+    `📚 *Você receberá ${quantidade} ${quantidade === 1 ? 'arquivo PDF' : 'arquivos PDF'} aqui no WhatsApp*, como documentos separados. Eles chegarão a seguir, um por um.\n\n` +
+    `📲 *Como usar:* toque no documento, abra o PDF e salve no celular. Você pode consultar as receitas quando quiser.\n\n` +
+    `📧 Enviamos também links pessoais de download para o e-mail informado no pagamento. Guarde esse e-mail para baixar novamente.\n` +
     `❓ Dúvidas? suporte@isabellabianchi.com.br\n\n` +
     `*Equipe Pulso* · Isabella Bianchi`;
+}
+
+const chaveWhatsApp = (id, parte) => `chk_wa_receitas:${id}:${parte}`;
+const prazoRegistro = String(60 * 60 * 24 * 90);
+
+async function postarEvolution(host, instance, key, rota, corpo) {
+  const r = await fetch(`${host}/message/${rota}/${encodeURIComponent(instance)}`, {
+    method: 'POST',
+    headers: { apikey: key, 'Content-Type': 'application/json' },
+    body: JSON.stringify(corpo),
+    signal: AbortSignal.timeout(20000),
+  });
+  return r.ok;
 }
 
 export async function enviarWhatsAppReceitas(reg, orderId) {
@@ -168,12 +177,69 @@ export async function enviarWhatsAppReceitas(reg, orderId) {
   if (!host.startsWith('https://') || !instance || !key || !/^55\d{10,11}$/.test(num)) return { enviado: false, motivo: 'Evolution ou número não configurado' };
   const texto = mensagemWhatsAppReceitas(reg, orderId);
   if (!texto) return { enviado: false, motivo: 'links de entrega incompletos' };
+
+  const arquivos = arquivosDaCompra(reg.produto, reg.bumps);
+  const documentos = arquivos.map((item, i) => ({
+    ...item, ordem: i + 1, url: urlDocumentoWhatsApp(orderId, item.slug),
+    nomeArquivo: String(process.env[ARQUIVOS[item.slug].env] || '').split('/').pop(),
+  }));
+  if (documentos.some((a) => !a.url)) return { enviado: false, motivo: 'documentos privados não configurados' };
+
   try {
-    const r = await fetch(`${host}/message/sendText/${encodeURIComponent(instance)}`, {
-      method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ number: num, text: texto }),
-    });
-    if (!r.ok) { console.error('Evolution: envio de links falhou', r.status); return { enviado: false, motivo: `HTTP ${r.status}` }; }
+    // Um marcador por etapa: se houver timeout/reprocessamento, não reenvia os PDFs aceitos.
+    const introKey = chaveWhatsApp(orderId, 'intro');
+    if (!(await cmd(['GET', introKey]))) {
+      if (!(await postarEvolution(host, instance, key, 'sendText', { number: num, text: texto }))) {
+        return { enviado: false, motivo: 'WhatsApp não aceitou mensagem inicial' };
+      }
+      await cmd(['SET', introKey, '1', 'EX', prazoRegistro]);
+    }
+
+    const falhas = [];
+    for (const doc of documentos) {
+      const arquivoKey = chaveWhatsApp(orderId, doc.slug);
+      if (await cmd(['GET', arquivoKey])) continue;
+      try {
+        const aceito = await postarEvolution(host, instance, key, 'sendMedia', {
+          number: num,
+          mediatype: 'document',
+          mimetype: 'application/pdf',
+          media: doc.url,
+          fileName: doc.nomeArquivo,
+          caption: `${doc.ordem}/${documentos.length} · ${doc.nome}`,
+        });
+        if (!aceito) throw new Error('API não aceitou o documento');
+        await cmd(['SET', arquivoKey, '1', 'EX', prazoRegistro]);
+      } catch (e) {
+        console.error('Evolution: documento pendente', { orderId, arquivo: doc.slug, motivo: e?.message });
+        falhas.push(doc);
+      }
+    }
+
+    if (falhas.length) {
+      // Se a mídia falhar, o cliente ainda consegue baixar os itens pelo link privado.
+      const fallbackKey = chaveWhatsApp(orderId, 'fallback');
+      if (!(await cmd(['GET', fallbackKey]))) {
+        const links = falhas.map((a) => `• *${a.nome}*\n${linkArquivo(orderId, a.slug)}`);
+        const aviso = `Alguns documentos não puderam ser anexados agora. Você pode baixar esses PDFs com segurança pelos links abaixo:\n\n${links.join('\n\n')}\n\nOs mesmos acessos estão no seu e-mail. Se precisar de ajuda, escreva para suporte@isabellabianchi.com.br.`;
+        if (await postarEvolution(host, instance, key, 'sendText', { number: num, text: aviso })) {
+          await cmd(['SET', fallbackKey, '1', 'EX', prazoRegistro]);
+        }
+      }
+      return { enviado: false, motivo: `${falhas.length} documento(s) aguardando reenvio` };
+    }
+
+    const finalKey = chaveWhatsApp(orderId, 'concluido');
+    if (!(await cmd(['GET', finalKey]))) {
+      const recado = `✅ *Entrega concluída!* Enviamos ${documentos.length} PDFs do seu pedido acima.\n\nSe quiser baixar novamente, os links estão no seu e-mail. Bom proveito! 💚`;
+      if (!(await postarEvolution(host, instance, key, 'sendText', { number: num, text: recado }))) {
+        return { enviado: false, motivo: 'mensagem final pendente' };
+      }
+      await cmd(['SET', finalKey, '1', 'EX', prazoRegistro]);
+    }
     return { enviado: true };
-  } catch (e) { console.error('Evolution: sem conexão', e?.message); return { enviado: false, motivo: 'sem conexão' }; }
+  } catch (e) {
+    console.error('Evolution: entrega interrompida', { orderId, motivo: e?.message });
+    return { enviado: false, motivo: 'falha temporária no envio' };
+  }
 }
