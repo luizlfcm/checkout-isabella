@@ -5,19 +5,27 @@ import { createHmac, createHash, timingSafeEqual } from 'node:crypto';
 import { cmd } from './redis.js';
 
 export const ARQUIVOS = Object.freeze({
-  receitas150: { nome: '150 Almoços Fitness', env: 'R2_KEY_RECEITAS_150' },
-  substituicoes: { nome: 'Guia de Substituições', env: 'R2_KEY_SUBSTITUICOES' },
-  lista: { nome: 'Lista de Compras', env: 'R2_KEY_LISTA' },
-  planner: { nome: 'Planner Semanal', env: 'R2_KEY_PLANNER' },
-  marmitas: { nome: '30 Dias de Marmitas Práticas', env: 'R2_KEY_MARMITAS' },
-  plannerMarmitas: { nome: 'Planner das Marmitas', env: 'R2_KEY_PLANNER_MARMITAS' },
-  listasMarmitas: { nome: 'Listas de Compras das Marmitas', env: 'R2_KEY_LISTAS_MARMITAS' },
-  lanches: { nome: '15 Lanches Saudáveis', env: 'R2_KEY_LANCHES' },
-  airfryer60: { nome: '60 Receitas para Air Fryer', env: 'R2_KEY_AIRFRYER_60' },
-  sobremesas60: { nome: '60 Sobremesas Fitness', env: 'R2_KEY_SOBREMESAS_60' },
-  fibermaxxing30: { nome: 'Fibermaxxing — Seu Plano de 30 Dias', env: 'R2_KEY_FIBERMAXXING_30' },
-  fibermaxxingChecklist: { nome: 'Fibermaxxing — Planner e Checklists', env: 'R2_KEY_FIBERMAXXING_CHECKLISTS' },
+  receitas150: { nome: '150 Almoços Fitness', env: 'R2_KEY_RECEITAS_150', key: '150-almocos-fitness.pdf' },
+  substituicoes: { nome: 'Guia de Substituições', env: 'R2_KEY_SUBSTITUICOES', key: 'guia-de-substituicoes.pdf' },
+  lista: { nome: 'Lista de Compras', env: 'R2_KEY_LISTA', key: 'lista-de-compras-inteligente.pdf' },
+  planner: { nome: 'Planner Semanal', env: 'R2_KEY_PLANNER', key: 'planner-semanal.pdf' },
+  marmitas: { nome: '30 Dias de Marmitas Práticas', env: 'R2_KEY_MARMITAS', key: '30-dias-marmitas-praticas.pdf' },
+  plannerMarmitas: { nome: 'Planner das Marmitas', env: 'R2_KEY_PLANNER_MARMITAS', key: 'planner-marmitas.pdf' },
+  listasMarmitas: { nome: 'Listas de Compras das Marmitas', env: 'R2_KEY_LISTAS_MARMITAS', key: 'listas-compras-marmitas.pdf' },
+  lanches: { nome: '15 Lanches Saudáveis', env: 'R2_KEY_LANCHES', key: '15-lanches-saudaveis-e-economicos.pdf' },
+  airfryer60: { nome: '60 Receitas para Air Fryer', env: 'R2_KEY_AIRFRYER_60', key: '60-receitas-air-fryer.pdf' },
+  sobremesas60: { nome: '60 Sobremesas Fitness', env: 'R2_KEY_SOBREMESAS_60', key: '60-sobremesas-fitness.pdf' },
+  fibermaxxing30: { nome: 'Fibermaxxing — Seu Plano de 30 Dias', env: 'R2_KEY_FIBERMAXXING_30', key: 'fibermaxxing-30-dias.pdf' },
+  fibermaxxingChecklist: { nome: 'Fibermaxxing — Planner e Checklists', env: 'R2_KEY_FIBERMAXXING_CHECKLISTS', key: 'fibermaxxing-checklists.pdf' },
 });
+
+// Os nomes enviados pelo proprietário ao bucket privado são públicos no código;
+// o acesso ao conteúdo continua exigindo pedido aprovado e URL assinada.
+// Variáveis R2_KEY_* são opcionais para futuras trocas de nome ou prefixo.
+export function chaveObjetoR2(slug) {
+  const arquivo = ARQUIVOS[slug];
+  return arquivo ? String(process.env[arquivo.env] || arquivo.key).trim() : '';
+}
 
 export function ehReceitas(produto) {
   return produto === 'receitas_essencial' || produto === 'receitas_premium';
@@ -51,7 +59,7 @@ export function entregaPronta(produto, bumps = []) {
   if (!String(process.env.EVOLUTION_API_URL).startsWith('https://')) return false;
   if (!/^\w{32}$/.test(String(process.env.R2_ACCOUNT_ID))) return false;
   if (!/^[a-zA-Z0-9-]+$/.test(String(process.env.R2_BUCKET))) return false;
-  return arquivosDaCompra(produto, bumps).every((a) => !!String(process.env[ARQUIVOS[a.slug].env] || '').trim());
+  return arquivosDaCompra(produto, bumps).every((a) => chaveObjetoR2(a.slug).endsWith('.pdf'));
 }
 
 const chaveAcesso = (id) => `chk_receitas_access:${id}`;
@@ -102,7 +110,7 @@ export function linkArquivo(id, slug) {
 export function urlDocumentoWhatsApp(id, slug) {
   const obj = ARQUIVOS[slug];
   if (!obj) return '';
-  const nomeArquivo = String(process.env[obj.env] || '').split('/').pop();
+  const nomeArquivo = chaveObjetoR2(slug).split('/').pop();
   const base = String(process.env.CHECKOUT_URL || '').replace(/\/$/, '');
   const token = tokenArquivo(id, slug);
   if (!base.startsWith('https://') || !token || !/\.pdf$/i.test(nomeArquivo)) return '';
@@ -117,7 +125,7 @@ const hmac = (key, str) => createHmac('sha256', key).update(str).digest();
 export function assinarUrlR2(slug, agora = new Date()) {
   const obj = ARQUIVOS[slug];
   if (!obj) throw new Error('Arquivo desconhecido');
-  const key = process.env[obj.env];
+  const key = chaveObjetoR2(slug);
   const account = String(process.env.R2_ACCOUNT_ID || '');
   const bucket = String(process.env.R2_BUCKET || '');
   const access = String(process.env.R2_ACCESS_KEY_ID || '');
