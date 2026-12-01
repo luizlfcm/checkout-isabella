@@ -32,6 +32,9 @@ marcado. IDs antigos do combo são ignorados na cobrança.
 Após a confirmação do Mercado Pago, o backend registra os guias comprados,
 envia **links pessoais de acesso vitalício por e-mail** (Resend) e envia os **PDFs
 como documentos no WhatsApp** (Evolution API, um por vez, com nome e ordem).
+Entre documentos consecutivos há uma pausa fixa de 1,5 segundo para reduzir
+rajadas de anexos. Não há simulação de atividade humana nem garantia contra
+bloqueios; a entrega permanece transacional e depende do consentimento do cliente.
 Cada documento vem do bucket **privado** no R2, por um link de download autenticado
 que emite URL S3 temporária de 10 minutos. Se a Evolution recusar um anexo, o
 comprador recebe um link de contingência no WhatsApp e a próxima verificação do

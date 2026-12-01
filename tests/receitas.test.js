@@ -95,6 +95,8 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
   const oldFetch = globalThis.fetch;
   const redis = new Map();
   const chamadas = [];
+  const pausas = [];
+  const aguardar = async (ms) => { pausas.push(ms); };
   let falharUmaVez = true;
   try {
     Object.assign(process.env, {
@@ -122,14 +124,16 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
     };
     const reg = { nome: 'Ana', produto: 'receitas_premium', whatsapp: '5521988887777', bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'] };
     const pedido = 'ORD01HRYFWNYRE1MR1E60MW3X0T2P';
-    const primeira = await enviarWhatsAppReceitas(reg, pedido);
+    const primeira = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
     assert.equal(primeira.enviado, false);
     assert.equal(chamadas.filter((x) => x.rota === 'media').length, 12);
+    assert.deepEqual(pausas, Array(11).fill(1500)); // Apenas entre os 12 anexos tentados.
     assert.ok(chamadas.filter((x) => x.rota === 'media').every((x) => x.mediatype === 'document' && x.mimetype === 'application/pdf' && x.media.endsWith('.pdf')));
     assert.ok(chamadas.some((x) => x.rota === 'text' && x.text.includes('não puderam ser anexados')));
-    const segunda = await enviarWhatsAppReceitas(reg, pedido);
+    const segunda = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
     assert.equal(segunda.enviado, true);
     assert.equal(chamadas.filter((x) => x.rota === 'media').length, 13); // 12 iniciais + 1 pendente, sem duplicar 11 arquivos
+    assert.equal(pausas.length, 11); // Reenvio de um único PDF não causa espera.
     assert.equal(chamadas.filter((x) => x.rota === 'text' && x.text.includes('Pagamento confirmado')).length, 1);
     assert.equal(chamadas.filter((x) => x.rota === 'text' && x.text.includes('Entrega concluída')).length, 1);
   } finally { globalThis.fetch = oldFetch; restore(oldEnv); }

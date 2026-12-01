@@ -171,6 +171,10 @@ export function mensagemWhatsAppReceitas(reg, orderId) {
 
 const chaveWhatsApp = (id, parte) => `chk_wa_receitas:${id}:${parte}`;
 const prazoRegistro = String(60 * 60 * 24 * 90);
+// Evita disparar vários anexos consecutivos sem intervalo. Pausa limitada para
+// não alongar demais a execução de pagamentos/webhooks na Vercel.
+const intervaloEntrePdfsMs = 1500;
+const aguardarEnvio = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function postarEvolution(host, instance, key, rota, corpo) {
   const r = await fetch(`${host}/message/${rota}/${encodeURIComponent(instance)}`, {
@@ -184,7 +188,7 @@ async function postarEvolution(host, instance, key, rota, corpo) {
   return r.ok;
 }
 
-export async function enviarWhatsAppReceitas(reg, orderId) {
+export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardarEnvio } = {}) {
   const host = String(process.env.EVOLUTION_API_URL || '').replace(/\/$/, '');
   const instance = String(process.env.EVOLUTION_INSTANCE || '');
   const key = process.env.EVOLUTION_API_KEY;
@@ -211,10 +215,15 @@ export async function enviarWhatsAppReceitas(reg, orderId) {
     }
 
     const falhas = [];
+    let tentativasDeAnexo = 0;
     for (const doc of documentos) {
       const arquivoKey = chaveWhatsApp(orderId, doc.slug);
       if (await cmd(['GET', arquivoKey])) continue;
       try {
+        // Só espera entre anexos efetivamente tentados nesta execução. Em um
+        // reenvio, não atrasa por documentos já aceitos e não os duplica.
+        if (tentativasDeAnexo > 0) await aguardar(intervaloEntrePdfsMs);
+        tentativasDeAnexo++;
         const aceito = await postarEvolution(host, instance, key, 'sendMedia', {
           number: num,
           mediatype: 'document',
