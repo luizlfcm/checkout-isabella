@@ -1,5 +1,6 @@
 {
   "rewrites": [
+    { "source": "/arquivo/:token/:nome", "destination": "/api/baixar-receitas?t=:token" },
     { "source": "/receitas/essencial", "destination": "/receitas.html" },
     { "source": "/receitas/premium", "destination": "/receitas.html" },
     { "source": "/firme", "destination": "/index.html" },
