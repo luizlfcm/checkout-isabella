@@ -5,6 +5,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { ARQUIVOS, arquivosDaCompra, assinarUrlR2, enviarWhatsAppReceitas } from './_lib/receitas.js';
 import { enviarEntrega } from './_lib/email.js';
 import { cmd } from './_lib/redis.js';
+import { PRODUTOS } from './_lib/produtos.js';
 
 const habilitado = () => process.env.TESTE_ENTREGA_ATIVO === '1' && process.env.RECEITAS_ATIVAS !== '1';
 
@@ -22,6 +23,18 @@ function destinatarios() {
   if (/^\d{10,11}$/.test(numero)) numero = `55${numero}`;
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || !/^55\d{10,11}$/.test(numero)) return null;
   return { email, numero };
+}
+
+// Usar somente planos e itens do catálogo real. Nunca aceitar preços, slugs
+// de arquivos ou destinatários vindos do formulário de homologação.
+function selecaoTeste(dados) {
+  const produto = dados.produto === undefined ? 'receitas_essencial' : dados.produto;
+  if (produto !== 'receitas_essencial' && produto !== 'receitas_premium') return null;
+  const bumps = dados.bumps === undefined ? [] : dados.bumps;
+  const permitidos = new Set(PRODUTOS[produto].bumps.map((item) => item.id));
+  if (!Array.isArray(bumps) || bumps.length > permitidos.size ||
+      new Set(bumps).size !== bumps.length || bumps.some((id) => typeof id !== 'string' || !permitidos.has(id))) return null;
+  return { produto, bumps, arquivos: arquivosDaCompra(produto, bumps) };
 }
 
 async function checarArquivo(slug) {
@@ -79,9 +92,14 @@ export default async function handler(req, res) {
   if (!autorizado(req)) return res.status(401).json({ error: 'Chave de teste inválida.' });
 
   const dados = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  const selecao = selecaoTeste(dados);
+  if (!selecao) return res.status(400).json({ error: 'Plano ou order bumps de teste inválidos.' });
   if (dados.acao === 'verificar') {
     const resultado = await verificar();
-    return res.status(200).json(resultado);
+    return res.status(200).json({ ...resultado, previa: {
+      produto: selecao.produto, bumps: selecao.bumps,
+      totalPdf: selecao.arquivos.length, arquivos: selecao.arquivos.map((item) => item.nome),
+    } });
   }
   if (dados.acao !== 'enviar' || dados.confirmacao !== 'AUTORIZO_O_ENVIO_DE_TESTE') {
     return res.status(400).json({ error: 'Ação ou confirmação inválida.' });
@@ -97,12 +115,12 @@ export default async function handler(req, res) {
   const destino = destinatarios();
   const orderId = `TESTE${randomBytes(16).toString('hex')}`;
   const reg = {
-    produto: 'receitas_essencial', bumps: [], nome: 'Luiz',
+    produto: selecao.produto, bumps: selecao.bumps, nome: 'Luiz',
     email: destino.email, whatsapp: destino.numero, testeEntrega: true,
   };
   try {
     // Direito temporário isolado, expira automaticamente; sem registro de compra no MP.
-    const slugs = arquivosDaCompra(reg.produto, reg.bumps).map((a) => a.slug);
+    const slugs = selecao.arquivos.map((a) => a.slug);
     await cmd(['SET', `chk_receitas_access:${orderId}`,
       JSON.stringify({ slugs, ativo: true }), 'EX', '172800']);
 
@@ -116,7 +134,7 @@ export default async function handler(req, res) {
       ok: emailOk && whatsappOk,
       email: emailOk ? 'Aceito pelo Resend' : 'Não confirmado',
       whatsapp: whatsappOk ? 'Aceito pela Evolution (confirme os anexos no aparelho)' : 'Não confirmado',
-      totalPdf: slugs.length,
+      plano: reg.produto, bumps: reg.bumps, totalPdf: slugs.length,
       aviso: 'Nenhum pagamento foi gerado. Links temporários deste teste expiram em 48 horas.',
     });
   } catch {
