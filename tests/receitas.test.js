@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PRODUTOS, calcular } from '../api/_lib/produtos.js';
-import { ARQUIVOS, arquivosDaCompra, entregaPronta, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas } from '../api/_lib/receitas.js';
+import { ARQUIVOS, arquivosDaCompra, entregaPronta, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas, urlDocumentoWhatsApp, enviarWhatsAppReceitas } from '../api/_lib/receitas.js';
 import pagar from '../api/pagar.js';
 import webhook from '../api/mp-webhook.js';
 
@@ -44,27 +44,76 @@ test('planos e bumps liberam apenas os PDFs comprados', () => {
   assert.deepEqual(arquivosDaCompra('firme'), []);
 });
 
-test('WhatsApp explica como baixar e separa os materiais de cada plano', () => {
-  const old = keep(['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL']);
+test('WhatsApp anuncia anexos reais e links de e-mail, com URL autenticada terminando em PDF', () => {
+  const old = keep(['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL', 'R2_KEY_RECEITAS_150']);
   try {
     process.env.RECEITAS_DOWNLOAD_SECRET = 'abcdef0123456789abcdef0123456789abcdef';
     process.env.CHECKOUT_URL = 'https://pagamento.exemplo.com.br';
+    process.env.R2_KEY_RECEITAS_150 = '150-almocos-fitness.pdf';
     const pedido = 'ORD01HRYFWNYRE1MR1E60MW3X0T2P';
     const basico = mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_essencial', bumps: [] }, pedido);
     assert.match(basico, /Pagamento confirmado!/);
-    assert.match(basico, /toque no link/);
-    assert.match(basico, /MATERIAIS PRINCIPAIS/);
-    assert.doesNotMatch(basico, /BÔNUS DO PREMIUM|EXTRAS QUE VOCÊ ADICIONOU/);
-    assert.equal((basico.match(/\/api\/baixar-receitas\?t=/g) || []).length, 3);
+    assert.match(basico, /3 arquivos PDF.*WhatsApp/);
+    assert.match(basico, /como documentos separados/);
+    assert.match(basico, /links pessoais de download para o e-mail/);
     const premium = mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_premium', bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'] }, pedido);
-    assert.match(premium, /BÔNUS DO PREMIUM/);
-    assert.match(premium, /Planner das Marmitas/);
-    assert.match(premium, /Listas de Compras das Marmitas/);
-    assert.match(premium, /EXTRAS QUE VOCÊ ADICIONOU/);
-    assert.equal((premium.match(/\/api\/baixar-receitas\?t=/g) || []).length, 12);
-    assert.doesNotMatch(premium, /\.r2\.cloudflarestorage\.com/);
+    assert.match(premium, /12 arquivos PDF.*WhatsApp/);
+    assert.doesNotMatch(premium, /\/api\/baixar-receitas\?t=/);
+    const url = new URL(urlDocumentoWhatsApp(pedido, 'receitas150'));
+    assert.equal(url.hostname, 'pagamento.exemplo.com.br');
+    assert.match(url.pathname, /\/arquivo\/[^/]+\/150-almocos-fitness\.pdf$/);
+    const token = url.pathname.split('/')[2];
+    assert.deepEqual(decodificarToken(token), { id: pedido, slug: 'receitas150' });
+    assert.equal(url.search, '');
+    assert.equal(urlDocumentoWhatsApp(pedido, 'outro'), '');
     assert.equal(mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_essencial' }, ''), '');
   } finally { restore(old); }
+});
+
+test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link de contingência', async () => {
+  const envKeys = ['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL', 'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', ...Object.values(ARQUIVOS).map((x) => x.env)];
+  const oldEnv = keep(envKeys);
+  const oldFetch = globalThis.fetch;
+  const redis = new Map();
+  const chamadas = [];
+  let falharUmaVez = true;
+  try {
+    Object.assign(process.env, {
+      RECEITAS_DOWNLOAD_SECRET: 'abcdef0123456789abcdef0123456789abcdef',
+      CHECKOUT_URL: 'https://pagamento.exemplo.com.br',
+      EVOLUTION_API_URL: 'https://evolution.exemplo.com.br',
+      EVOLUTION_API_KEY: 'chave-de-teste', EVOLUTION_INSTANCE: 'pulso',
+      KV_REST_API_URL: 'https://redis.exemplo.com.br', KV_REST_API_TOKEN: 'redis-de-teste',
+    });
+    for (const [slug, obj] of Object.entries(ARQUIVOS)) process.env[obj.env] = `${slug}.pdf`;
+    globalThis.fetch = async (url, options) => {
+      if (url === 'https://redis.exemplo.com.br') {
+        const [acao, chave, valor] = JSON.parse(options.body);
+        if (acao === 'GET') return { ok: true, json: async () => ({ result: redis.get(chave) || null }) };
+        if (acao === 'SET') { redis.set(chave, valor); return { ok: true, json: async () => ({ result: 'OK' }) }; }
+        throw new Error(`Operação Redis não simulada: ${acao}`);
+      }
+      const corpo = JSON.parse(options.body);
+      chamadas.push({ rota: String(url).includes('/sendMedia/') ? 'media' : 'text', ...corpo });
+      if (String(url).includes('/sendMedia/') && corpo.fileName === 'substituicoes.pdf' && falharUmaVez) {
+        falharUmaVez = false;
+        return { ok: false, status: 503 };
+      }
+      return { ok: true, status: 201 };
+    };
+    const reg = { nome: 'Ana', produto: 'receitas_premium', whatsapp: '5521988887777', bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'] };
+    const pedido = 'ORD01HRYFWNYRE1MR1E60MW3X0T2P';
+    const primeira = await enviarWhatsAppReceitas(reg, pedido);
+    assert.equal(primeira.enviado, false);
+    assert.equal(chamadas.filter((x) => x.rota === 'media').length, 12);
+    assert.ok(chamadas.filter((x) => x.rota === 'media').every((x) => x.mediatype === 'document' && x.mimetype === 'application/pdf' && x.media.endsWith('.pdf')));
+    assert.ok(chamadas.some((x) => x.rota === 'text' && x.text.includes('não puderam ser anexados')));
+    const segunda = await enviarWhatsAppReceitas(reg, pedido);
+    assert.equal(segunda.enviado, true);
+    assert.equal(chamadas.filter((x) => x.rota === 'media').length, 13); // 12 iniciais + 1 pendente, sem duplicar 11 arquivos
+    assert.equal(chamadas.filter((x) => x.rota === 'text' && x.text.includes('Pagamento confirmado')).length, 1);
+    assert.equal(chamadas.filter((x) => x.rota === 'text' && x.text.includes('Entrega concluída')).length, 1);
+  } finally { globalThis.fetch = oldFetch; restore(oldEnv); }
 });
 
 test('checkout não aceita pagamentos sem entrega integralmente configurada', () => {
@@ -152,6 +201,7 @@ test('rotas novas mantêm /firme e layout informa corretamente o recebedor do Pi
   assert.ok(v.rewrites.some((x) => x.source === '/firme'));
   assert.ok(v.rewrites.some((x) => x.source === '/receitas/essencial'));
   assert.ok(v.rewrites.some((x) => x.source === '/receitas/premium'));
+  assert.ok(v.rewrites.some((x) => x.source === '/arquivo/:token/:nome' && x.destination === '/api/baixar-receitas?t=:token'));
   const html = readFileSync(new URL('../receitas.html', import.meta.url), 'utf8');
   assert.match(html, /53\.168\.292 LUIZ FELIPE CORREA MIRANDA/);
   assert.match(html, /[Rr]esponsável financeiro pela.*Pulso Saúde em Movimento/);
