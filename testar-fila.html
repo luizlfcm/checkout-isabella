@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Homologação da fila · Pulso</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;color:#112e37;background:#f4f7f5}
+    *{box-sizing:border-box}
+    body{margin:0;padding:24px 16px}
+    main{max-width:550px;margin:30px auto;background:#fff;border:1px solid #dfe9e4;border-radius:24px;box-shadow:0 16px 42px #0a2d2412;padding:clamp(22px,5vw,38px)}
+    .brand{font-size:13px;font-weight:800;letter-spacing:.16em;color:#137846}
+    h1{font-size:clamp(27px,6vw,35px);line-height:1.15;margin:16px 0;color:#092f40}
+    p{color:#516169;line-height:1.55}
+    .note{background:#fff8e6;border-left:4px solid #d6a542;border-radius:0 12px 12px 0;padding:14px 16px;color:#765522;margin:22px 0}
+    label{display:block;font-weight:750;margin:20px 0 9px}
+    input{width:100%;border:1px solid #c8d7d0;border-radius:12px;padding:15px;font-size:16px}
+    button{width:100%;border:0;border-radius:15px;background:#107449;color:#fff;font-size:17px;font-weight:800;padding:17px;margin:20px 0;cursor:pointer}
+    button:active{transform:scale(.98)}button:disabled{opacity:.5;cursor:wait}
+    input:focus-visible,button:focus-visible{outline:3px solid #d6a542;outline-offset:3px}
+    #resultado{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef5f0;border-radius:14px;padding:16px;min-height:85px;line-height:1.6}
+    .foot{font-size:13px;color:#6b7b76;margin-top:20px}
+  </style>
+</head>
+<body>
+<main>
+  <div class="brand">PULSO · VERIFICAÇÃO TÉCNICA</div>
+  <h1>Teste da fila de entrega</h1>
+  <p>Confirma se o checkout consegue publicar uma tarefa no QStash e receber uma resposta assinada, registrando o resultado no Redis.</p>
+  <div class="note"><strong>Seguro e sem envio:</strong> este teste não gera cobrança, não entrega PDFs, não envia WhatsApp nem e-mail. As vendas permanecem desligadas.</div>
+  <label for="segredo">Chave temporária de teste (Vercel)</label>
+  <input id="segredo" type="password" autocomplete="off" spellcheck="false" placeholder="TESTE_ENTREGA_SECRET">
+  <button id="iniciar" type="button">Verificar fila QStash</button>
+  <div id="resultado" role="status" aria-live="polite">Aguardando início do teste.</div>
+  <p class="foot">Limite de um teste por hora. O resultado positivo confirma a infraestrutura da fila; uma compra controlada ainda será necessária para validar todo o fluxo de pagamento e entrega.</p>
+</main>
+<script>
+  const chave=document.getElementById('segredo');
+  const botao=document.getElementById('iniciar');
+  const resultado=document.getElementById('resultado');
+  const aguardar=(ms)=>new Promise(resolve=>setTimeout(resolve,ms));
+  const enviar=async(body)=>{
+    const resposta=await fetch('/api/testar-fila',{
+      method:'POST',headers:{'Content-Type':'application/json','x-test-secret':chave.value},
+      body:JSON.stringify(body),cache:'no-store'
+    });
+    const dados=await resposta.json();
+    if(!resposta.ok)throw new Error(dados.error||'Falha na verificação.');
+    return dados;
+  };
+  botao.addEventListener('click',async()=>{
+    if(!chave.value.trim()){resultado.textContent='Informe a chave de teste configurada no Vercel.';return;}
+    botao.disabled=true;
+    resultado.textContent='Publicando a tarefa de teste no QStash...';
+    try{
+      const tarefa=await enviar({acao:'iniciar'});
+      resultado.textContent='Tarefa aceita pelo QStash. Aguardando retorno assinado...';
+      for(let tentativa=0;tentativa<12;tentativa++){
+        await aguardar(2500);
+        const consulta=await enviar({acao:'consultar',id:tarefa.id});
+        if(consulta.ok){
+          resultado.textContent='✅ Fila validada!\n\nQStash: tarefa publicada e recebida.\nAssinatura de segurança: verificada.\nRedis: retorno registrado.\n\nNenhuma cobrança ou mensagem foi gerada.';
+          return;
+        }
+      }
+      resultado.textContent='⏳ A tarefa foi aceita, mas o retorno não foi confirmado em 30 segundos. Verifique os logs no QStash e na Vercel antes de ativar vendas.';
+    }catch(erro){resultado.textContent='⚠️ '+String(erro.message||'Não foi possível concluir o teste.');}
+    finally{botao.disabled=false;}
+  });
+</script>
+</body>
+</html>
