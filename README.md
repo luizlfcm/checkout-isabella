@@ -78,10 +78,18 @@ Depois do redeploy, abra a página e clique primeiro em **Verificar conexões**.
 A verificação lê somente um byte de cada um dos 12 PDFs no R2, confere Redis
 e a instância conectada na Evolution e valida a existência da configuração Resend.
 **Não envia nenhuma mensagem** e não chama o Mercado Pago. Se tudo estiver verde,
-o botão seguinte exige confirmação antes do envio para os dois destinatários do
-Vercel: **3 PDFs do Essencial pelo WhatsApp** e **e-mail com 3 links pessoais**.
+o formulário permite escolher **Essencial (3 PDFs)** ou **Premium (8 PDFs)**
+e marcar, separadamente, os extras **Air Fryer (+1)**, **Sobremesas (+1)** e
+**Fibermaxxing (+2)**. A seleção é validada novamente no servidor contra o
+catálogo oficial: o teste de **Premium com todos os extras envia 12 PDFs**,
+enquanto o Essencial sem extras continua enviando 3. O botão seguinte exige
+confirmação explícita antes do envio para os dois destinatários do Vercel.
+O formulário não envia preços, não permite destinatários arbitrários e não
+interage com o Mercado Pago.
 Ambos contêm a indicação explícita *TESTE — sem compra/cobrança*. Um direito de
-acesso de teste expira em 48 horas; há limite de um teste a cada hora.
+acesso de teste expira em 48 horas; há limite global de um envio a cada hora,
+independentemente da seleção. Alterar o plano ou extras desabilita o envio até
+uma nova verificação, evitando disparos acidentais.
 
 A API confirmar aceitação não garante que o WhatsApp entregou ou que o e-mail
 caiu na caixa principal: **abra os 3 PDFs no aparelho** e os links do e-mail.
