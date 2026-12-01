@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Homologação Mercado Pago · Isabella</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;color:#102d3e;background:#f4f6f6}
+    *{box-sizing:border-box}body{margin:0;padding:25px 15px}
+    main{max-width:580px;background:#fff;border-radius:22px;padding:clamp(22px,5vw,38px);margin:26px auto;box-shadow:0 16px 40px #153f4a16}
+    .marca{font-size:13px;font-weight:800;letter-spacing:.13em;color:#168b52}
+    h1{font-size:clamp(25px,6vw,34px);line-height:1.2;color:#071c36}
+    p{line-height:1.6;color:#50636d}
+    .alerta{border-left:4px solid #d6a542;background:#fff7e4;padding:15px;border-radius:6px;font-size:14px}
+    label{display:block;font-weight:700;margin:23px 0 10px}
+    input{width:100%;padding:16px;border:1px solid #becfd3;border-radius:12px;font-size:16px}
+    button{display:block;width:100%;padding:16px;border:0;border-radius:12px;color:#fff;background:#168b52;font-size:16px;font-weight:750;margin:18px 0;cursor:pointer}
+    button:disabled{cursor:wait;opacity:.6}#resultado{background:#f0f5f3;border-radius:12px;padding:17px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;min-height:100px}
+    .rodape{font-size:13px}
+  </style>
+</head>
+<body>
+<main>
+  <div class="marca">PULSO · HOMOLOGAÇÃO PRIVADA</div>
+  <h1>Validar o Mercado Pago de teste</h1>
+  <p>Esta ferramenta verifica a criação e a consulta de um Pix no ambiente sandbox, sem utilizar o checkout comercial.</p>
+  <div class="alerta"><strong>Sem venda real:</strong> não exibe Pix para pagamento, não cria registro interno de compra, não libera PDFs e não envia e-mail ou WhatsApp. Use apenas no deployment Preview com credenciais de teste.</div>
+  <label for="senha">Senha de homologação (TESTE_MP_SECRET)</label>
+  <input id="senha" type="password" autocomplete="off" spellcheck="false" placeholder="Senha de teste do Preview">
+  <button id="testar" type="button">Verificar Pix do Mercado Pago</button>
+  <div id="resultado" role="status" aria-live="polite">Aguardando início da verificação.</div>
+  <p class="rodape">O Pix simulado pode começar com status <strong>action_required</strong> e evoluir para <strong>processed</strong>. Se não evoluir, verificaremos o status exibido sem efetuar um pagamento real.</p>
+</main>
+<script>
+  const senha = document.getElementById('senha');
+  const botao = document.getElementById('testar');
+  const saida = document.getElementById('resultado');
+  const pausa = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function request(body) {
+    const resposta = await fetch('/api/testar-mp', {
+      method:'POST', headers:{'Content-Type':'application/json','x-test-secret':senha.value},
+      body:JSON.stringify(body), cache:'no-store'
+    });
+    const dados = await resposta.json();
+    if (!resposta.ok) throw Error(dados.error || 'Erro na homologação.');
+    return dados;
+  }
+  botao.addEventListener('click', async () => {
+    if (!senha.value.trim()) { saida.textContent = 'Informe a senha TESTE_MP_SECRET do ambiente Preview.'; return; }
+    botao.disabled = true;
+    saida.textContent = 'Criando pedido fictício no Mercado Pago sandbox...';
+    try {
+      const criado = await request({acao:'criar'});
+      const dados = {id:criado.id,prova:criado.prova};
+      saida.textContent = '✅ Pedido de teste criado.\nStatus inicial: ' + criado.status + '\nConsultando atualização...';
+      for (let t=0;t<12;t++) {
+        await pausa(2500);
+        const atual = await request({acao:'consultar', ...dados});
+        saida.textContent = '✅ Mercado Pago respondeu.\n\nPedido fictício: ' + criado.id +
+          '\nStatus atual: ' + atual.status + '\nDetalhe: ' + (atual.detalhe || 'não informado') +
+          '\n\nNenhuma compra no checkout, entrega ou mensagem foi criada.';
+        if (['processed','accredited','approved','rejected','canceled','cancelled','failed'].includes(atual.status.toLowerCase())) break;
+      }
+    } catch (e) { saida.textContent = '⚠️ ' + String(e.message || 'Não foi possível verificar.'); }
+    finally { botao.disabled = false; }
+  });
+</script>
+</body>
+</html>
