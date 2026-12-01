@@ -71,9 +71,9 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
       throw new Error(`Serviço inesperado: ${uri}`);
     };
 
-    const request = (acao, autorizado = true, confirmacao = '') => ({
+    const request = (acao, autorizado = true, confirmacao = '', selecao = {}) => ({
       method: 'POST', headers: { 'x-test-secret': autorizado ? segredo : 'errado' },
-      body: { acao, confirmacao },
+      body: { acao, confirmacao, ...selecao },
     });
 
     let res = response();
@@ -92,6 +92,41 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.ok, true);
     assert.equal(res.body.r2.encontrados, 12);
+    assert.equal(chamadas.filter((x) => x.url.includes('/message/') || x.url.includes('resend.com')).length, 0);
+
+    res = response();
+    await handler(request('verificar', true, '', { produto: 'receitas_premium', bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'] }), res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.previa.totalPdf, 12);
+    assert.equal(res.body.previa.arquivos.length, 12);
+    assert.ok(res.body.previa.arquivos.includes('Fibermaxxing — Planner e Checklists'));
+    assert.equal(chamadas.filter((x) => x.url.includes('/message/') || x.url.includes('resend.com')).length, 0);
+
+    for (const [produto, bumps, total] of [
+      ['receitas_premium', [], 8],
+      ['receitas_essencial', ['airfryer_60'], 4],
+      ['receitas_essencial', ['sobremesas_60'], 4],
+      ['receitas_essencial', ['fibermaxxing_30'], 5],
+      ['receitas_essencial', ['airfryer_60', 'sobremesas_60'], 5],
+      ['receitas_essencial', ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'], 7],
+    ]) {
+      res = response();
+      await handler(request('verificar', true, '', { produto, bumps }), res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body.previa.totalPdf, total);
+    }
+    assert.equal(chamadas.filter((x) => x.url.includes('/message/') || x.url.includes('resend.com')).length, 0);
+
+    for (const selecao of [
+      { produto: 'produto_inexistente' },
+      { produto: 'receitas_premium', bumps: ['combo_air_sobremesas'] },
+      { produto: 'receitas_premium', bumps: ['airfryer_60', 'airfryer_60'] },
+      { produto: 'receitas_premium', bumps: 'airfryer_60' },
+    ]) {
+      res = response();
+      await handler(request('enviar', true, 'AUTORIZO_O_ENVIO_DE_TESTE', selecao), res);
+      assert.equal(res.statusCode, 400);
+    }
     assert.equal(chamadas.filter((x) => x.url.includes('/message/') || x.url.includes('resend.com')).length, 0);
 
     res = response();
@@ -124,11 +159,35 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.match(emailBody.html, /Baixar PDF: 150 Almoços Fitness/);
     assert.match(emailBody.text, /clique nos links abaixo/);
 
+    // Simula a expiração da trava de uma hora e valida a entrega integral do
+    // Premium com os três bumps, sem cobrar nem misturar materiais de clientes.
+    store.delete('chk_teste_entrega:envio');
+    res = response();
+    await handler(request('enviar', true, 'AUTORIZO_O_ENVIO_DE_TESTE', {
+      produto: 'receitas_premium', bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'],
+    }), res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.totalPdf, 12);
+    assert.equal(res.body.plano, 'receitas_premium');
+    assert.equal(res.body.bumps.length, 3);
+    const enviados = chamadas.filter((x) => x.url.includes('/message/sendMedia/')).map((x) => JSON.parse(x.opt.body));
+    assert.equal(enviados.length, 15); // 3 Essential + 12 Premium e bumps
+    assert.deepEqual(enviados.slice(3).map((x) => x.fileName), [
+      '150-almocos-fitness.pdf', 'guia-de-substituicoes.pdf', 'lista-de-compras-inteligente.pdf',
+      'planner-semanal.pdf', '30-dias-marmitas-praticas.pdf', 'planner-marmitas.pdf',
+      'listas-compras-marmitas.pdf', '15-lanches-saudaveis-e-economicos.pdf',
+      '60-receitas-air-fryer.pdf', '60-sobremesas-fitness.pdf',
+      'fibermaxxing-30-dias.pdf', 'fibermaxxing-checklists.pdf',
+    ]);
+    const emailsPremium = chamadas.filter((x) => x.url === 'https://api.resend.com/emails');
+    assert.equal(emailsPremium.length, 2);
+    assert.match(JSON.parse(emailsPremium[1].opt.body).subject, /Premium/);
+
     res = response();
     await handler(request('enviar', true, 'AUTORIZO_O_ENVIO_DE_TESTE'), res);
     assert.equal(res.statusCode, 409);
-    assert.equal(chamadas.filter((x) => x.url === 'https://api.resend.com/emails').length, 1);
-    assert.equal(chamadas.filter((x) => x.url.includes('/message/sendMedia/')).length, 3);
+    assert.equal(chamadas.filter((x) => x.url === 'https://api.resend.com/emails').length, 2);
+    assert.equal(chamadas.filter((x) => x.url.includes('/message/sendMedia/')).length, 15);
 
     process.env.RECEITAS_ATIVAS = '1';
     res = response();
