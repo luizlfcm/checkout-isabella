@@ -14,7 +14,13 @@
     p,li{line-height:1.55}p{color:#506068}
     .note{border-left:4px solid #d29e39;background:#fff8e7;border-radius:0 12px 12px 0;padding:12px 16px;color:#75521a;margin:20px 0}
     label{display:block;font-weight:700;font-size:14px;margin:22px 0 8px}
-    input{width:100%;font-size:16px;padding:14px 16px;border:1px solid #cad6d0;border-radius:12px;background:#fbfdfc;outline-offset:3px}
+    input[type=password]{width:100%;font-size:16px;padding:14px 16px;border:1px solid #cad6d0;border-radius:12px;background:#fbfdfc;outline-offset:3px}
+    fieldset{border:1px solid #dfe8e3;border-radius:16px;margin:20px 0 0;padding:12px 14px 14px;min-width:0}
+    legend{font-size:15px;font-weight:800;color:#0a2734;padding:0 6px}
+    .opcao{display:flex;align-items:flex-start;gap:10px;margin:8px 0;padding:12px;background:#f7faf8;border-radius:12px;font-weight:600;font-size:15px;line-height:1.4;cursor:pointer}
+    .opcao input{width:18px;height:18px;margin:2px 0 0;accent-color:#168b52;flex-shrink:0}
+    .selecao{margin-top:16px;padding:12px 14px;border-radius:12px;background:#edf5ee;color:#245241;font-weight:700;font-size:14px}
+    input:focus-visible,button:focus-visible{outline:3px solid #d6a542;outline-offset:3px}
     .actions{display:grid;gap:12px;margin:20px 0}
     button{border:0;border-radius:14px;padding:16px;font-size:16px;font-weight:800;cursor:pointer;transition:transform .1s ease,background .2s}
     button:active{transform:scale(.98)}button:disabled{opacity:.45;cursor:not-allowed;transform:none}
@@ -31,26 +37,52 @@
   <div class="note"><strong>Sem cobranças:</strong> esta página não cria pedidos no Mercado Pago. As vendas continuam desligadas. O envio só acontece depois de uma confirmação sua.</div>
   <label for="segredo">Chave temporária do teste (Vercel)</label>
   <input id="segredo" type="password" autocomplete="off" spellcheck="false" placeholder="Digite a chave TESTE_ENTREGA_SECRET">
+  <fieldset>
+    <legend>1. Plano a testar</legend>
+    <label class="opcao"><input type="radio" name="plano" value="receitas_essencial" checked>Essencial — 3 PDFs</label>
+    <label class="opcao"><input type="radio" name="plano" value="receitas_premium">Premium — 8 PDFs</label>
+  </fieldset>
+  <fieldset>
+    <legend>2. Extras opcionais a testar</legend>
+    <label class="opcao"><input type="checkbox" name="bump" value="airfryer_60">60 receitas Air Fryer — +1 PDF</label>
+    <label class="opcao"><input type="checkbox" name="bump" value="sobremesas_60">60 Sobremesas Fitness — +1 PDF</label>
+    <label class="opcao"><input type="checkbox" name="bump" value="fibermaxxing_30">Fibermaxxing — +2 PDFs</label>
+  </fieldset>
+  <div class="selecao" id="selecao" aria-live="polite">Essencial, sem extras: 3 PDFs para conferir.</div>
   <div class="actions">
-    <button class="check" id="verificar" type="button">1. Verificar conexões e os 12 PDFs</button>
-    <button class="send" id="enviar" type="button" disabled>2. Autorizar envio de teste</button>
+    <button class="check" id="verificar" type="button">3. Verificar conexões e os 12 PDFs</button>
+    <button class="send" id="enviar" type="button" disabled>4. Autorizar envio selecionado</button>
   </div>
   <div id="resultado" role="status" aria-live="polite">Ainda não foi realizada nenhuma verificação.</div>
-  <p class="foot">O teste de envio usa os destinatários definidos nas variáveis privadas do Vercel, envia 3 PDFs do Essencial pelo WhatsApp e links pelo e-mail. As mensagens são identificadas como teste. Os links expiram em 48 horas e há limite de um envio por hora.</p>
+  <p class="foot">Escolha qualquer combinação de plano e extras. O teste envia somente os PDFs selecionados, usando os destinatários privados definidos no Vercel. As mensagens são identificadas como teste; não há cobrança nem desconto. Links válidos por 48 horas. Limite de um envio por hora.</p>
 </main>
 <script>
   const chave=document.getElementById('segredo');
   const verificar=document.getElementById('verificar');
   const enviar=document.getElementById('enviar');
   const resultado=document.getElementById('resultado');
+  const selecao=document.getElementById('selecao');
+  function escolha(){
+    const produto=document.querySelector('input[name="plano"]:checked').value;
+    const bumps=[...document.querySelectorAll('input[name="bump"]:checked')].map(x=>x.value);
+    const totalPdf=(produto==='receitas_premium'?8:3)+(bumps.includes('airfryer_60')?1:0)+(bumps.includes('sobremesas_60')?1:0)+(bumps.includes('fibermaxxing_30')?2:0);
+    return {produto,bumps,totalPdf};
+  }
+  document.querySelectorAll('input[name="plano"],input[name="bump"]').forEach(input=>input.addEventListener('change',()=>{
+    const e=escolha();
+    selecao.textContent=`${e.produto==='receitas_premium'?'Premium':'Essencial'} + ${e.bumps.length} ${e.bumps.length===1?'extra':'extras'}: ${e.totalPdf} PDFs para conferir.`;
+    enviar.disabled=true;
+    resultado.textContent='Seleção atualizada. Verifique as conexões novamente antes do envio.';
+  }));
   async function executar(acao){
     if(!chave.value.trim()){resultado.textContent='Informe a chave do teste cadastrada no Vercel.';return;}
+    const e=escolha();
     verificar.disabled=true;enviar.disabled=true;
     resultado.textContent=acao==='verificar'?'Verificando configurações e arquivos...':'Enviando. Aguarde sem fechar a página...';
     try{
       const r=await fetch('/api/testar-entrega',{
         method:'POST',headers:{'Content-Type':'application/json','x-test-secret':chave.value},
-        body:JSON.stringify({acao,confirmacao:acao==='enviar'?'AUTORIZO_O_ENVIO_DE_TESTE':''}),
+        body:JSON.stringify({acao,produto:e.produto,bumps:e.bumps,confirmacao:acao==='enviar'?'AUTORIZO_O_ENVIO_DE_TESTE':''}),
         cache:'no-store',
       });
       const data=await r.json();
@@ -62,6 +94,7 @@
           `Resend: ${data.emailConfigurado?'configurado (envio ainda não testado)':'incompleto'}`,
           `Links privados: ${data.downloadConfigurado?'configurados':'incompletos'}`,
           `Destinatários de teste: ${data.destinos?'configurados':'incompletos'}`,
+          `Entrega selecionada: ${data.previa?.totalPdf||0} PDFs (${(data.previa?.arquivos||[]).join(', ')})`,
           data.ok?'Pronto para o envio de teste.':'Não enviar ainda: corrija os itens pendentes.',
           ...(data.r2?.pendentes||[]).map(x=>`PDF pendente: ${x.arquivo} (HTTP ${x.http})`),
         ].join('\n');
@@ -76,7 +109,8 @@
   }
   verificar.addEventListener('click',()=>executar('verificar'));
   enviar.addEventListener('click',()=>{
-    if(!window.confirm('Confirma o envio REAL de mensagens para o WhatsApp e e-mail de teste cadastrados no Vercel? Nenhuma cobrança será criada.'))return;
+    const e=escolha();
+    if(!window.confirm(`Confirma o envio de ${e.totalPdf} PDFs (${e.produto==='receitas_premium'?'Premium':'Essencial'} + ${e.bumps.length} extras) para o WhatsApp e e-mail de teste no Vercel? Nenhuma cobrança será criada.`))return;
     executar('enviar');
   });
 </script>
