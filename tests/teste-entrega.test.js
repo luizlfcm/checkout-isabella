@@ -119,6 +119,10 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.equal(emailBody.reply_to, 'suporte@isabellabianchi.com.br');
     assert.match(emailBody.text, /TESTE de entrega/);
     assert.doesNotMatch(emailBody.text, /pagamento.*confirmado/i);
+    assert.match(emailBody.html, /Como acessar seus materiais:/);
+    assert.match(emailBody.html, /toque ou clique nos links verdes/);
+    assert.match(emailBody.html, /Baixar PDF: 150 Almoços Fitness/);
+    assert.match(emailBody.text, /clique nos links abaixo/);
 
     res = response();
     await handler(request('enviar', true, 'AUTORIZO_O_ENVIO_DE_TESTE'), res);
