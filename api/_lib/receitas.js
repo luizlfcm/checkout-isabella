@@ -10,6 +10,8 @@ export const ARQUIVOS = Object.freeze({
   lista: { nome: 'Lista de Compras', env: 'R2_KEY_LISTA' },
   planner: { nome: 'Planner Semanal', env: 'R2_KEY_PLANNER' },
   marmitas: { nome: '30 Dias de Marmitas Práticas', env: 'R2_KEY_MARMITAS' },
+  plannerMarmitas: { nome: 'Planner das Marmitas', env: 'R2_KEY_PLANNER_MARMITAS' },
+  listasMarmitas: { nome: 'Listas de Compras das Marmitas', env: 'R2_KEY_LISTAS_MARMITAS' },
   lanches: { nome: '15 Lanches Saudáveis', env: 'R2_KEY_LANCHES' },
   airfryer60: { nome: '60 Receitas para Air Fryer', env: 'R2_KEY_AIRFRYER_60' },
   sobremesas60: { nome: '60 Sobremesas Fitness', env: 'R2_KEY_SOBREMESAS_60' },
@@ -24,7 +26,7 @@ export function ehReceitas(produto) {
 export function arquivosDaCompra(produto, bumpIds = []) {
   if (!ehReceitas(produto)) return [];
   const slugs = ['receitas150', 'substituicoes', 'lista'];
-  if (produto === 'receitas_premium') slugs.push('planner', 'marmitas', 'lanches');
+  if (produto === 'receitas_premium') slugs.push('planner', 'marmitas', 'plannerMarmitas', 'listasMarmitas', 'lanches');
   if (bumpIds.includes('airfryer_60')) slugs.push('airfryer60');
   if (bumpIds.includes('sobremesas_60')) slugs.push('sobremesas60');
   if (bumpIds.includes('fibermaxxing_30')) slugs.push('fibermaxxing30', 'fibermaxxingChecklist');
@@ -129,20 +131,49 @@ export function assinarUrlR2(slug, agora = new Date()) {
   return `https://${host}${path}?${query}&X-Amz-Signature=${signed}`;
 }
 
+export function mensagemWhatsAppReceitas(reg, orderId) {
+  if (!ehReceitas(reg.produto) || !orderId) return '';
+  const arquivos = arquivosDaCompra(reg.produto, reg.bumps);
+  const listar = (itens) => itens.map((item) => {
+    const link = linkArquivo(orderId, item.slug);
+    return link ? `• *${item.nome}*\n${link}` : '';
+  });
+  const principal = listar(arquivos.filter((a) => ['receitas150', 'substituicoes', 'lista'].includes(a.slug)));
+  const premium = listar(arquivos.filter((a) => ['planner', 'marmitas', 'plannerMarmitas', 'listasMarmitas', 'lanches'].includes(a.slug)));
+  const extras = listar(arquivos.filter((a) => ['airfryer60', 'sobremesas60', 'fibermaxxing30', 'fibermaxxingChecklist'].includes(a.slug)));
+  if ([...principal, ...premium, ...extras].some((linha) => !linha)) return '';
+
+  const nome = String(reg.nome || '').trim().split(/\s+/)[0].replace(/[\r\n*~_`]/g, '').slice(0, 35) || 'tudo bem';
+  const plano = reg.produto === 'receitas_premium' ? 'Premium' : 'Essencial';
+  const secoes = [
+    `📗 *MATERIAIS PRINCIPAIS*\n${principal.join('\n\n')}`,
+    ...(premium.length ? [`🎁 *BÔNUS DO PREMIUM*\n${premium.join('\n\n')}`] : []),
+    ...(extras.length ? [`✨ *EXTRAS QUE VOCÊ ADICIONOU*\n${extras.join('\n\n')}`] : []),
+  ];
+
+  return `Olá, ${nome}! 💚\n\n*Pagamento confirmado!* Seu *150 Almoços Fitness — ${plano}* já está liberado.\n\n` +
+    `📲 *Como receber seus PDFs:* toque no link abaixo de cada título para abrir e salvar o arquivo no celular.\n\n` +
+    secoes.join('\n\n') +
+    `\n\n✅ *Guarde esta mensagem:* os links pessoais continuam disponíveis para você baixar novamente quando precisar.\n` +
+    `📧 Também enviamos os acessos para o e-mail informado na compra.\n` +
+    `❓ Dúvidas? suporte@isabellabianchi.com.br\n\n` +
+    `*Equipe Pulso* · Isabella Bianchi`;
+}
+
 export async function enviarWhatsAppReceitas(reg, orderId) {
   const host = String(process.env.EVOLUTION_API_URL || '').replace(/\/$/, '');
   const instance = String(process.env.EVOLUTION_INSTANCE || '');
   const key = process.env.EVOLUTION_API_KEY;
   const num = String(reg.whatsapp || '').replace(/\D/g, '');
   if (!host.startsWith('https://') || !instance || !key || !/^55\d{10,11}$/.test(num)) return { enviado: false, motivo: 'Evolution ou número não configurado' };
-  const links = arquivosDaCompra(reg.produto, reg.bumps).map((a) => `• ${a.nome}: ${linkArquivo(orderId, a.slug)}`);
-  const texto = `Olá, ${String(reg.nome || '').split(' ')[0] || 'tudo bem'}! 🥗\nSeu pagamento foi confirmado. Aqui estão os materiais do seu pedido:\n\n${links.join('\n')}\n\nOs links são pessoais e continuam disponíveis. Se tiver dúvidas, fale com a equipe da Pulso.\n— Isabella Bianchi · Pulso Saúde em Movimento`;
+  const texto = mensagemWhatsAppReceitas(reg, orderId);
+  if (!texto) return { enviado: false, motivo: 'links de entrega incompletos' };
   try {
     const r = await fetch(`${host}/message/sendText/${encodeURIComponent(instance)}`, {
       method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ number: num, text: texto }),
     });
-    if (!r.ok) { console.error('Evolution: envio de PDFs falhou', r.status); return { enviado: false, motivo: `HTTP ${r.status}` }; }
+    if (!r.ok) { console.error('Evolution: envio de links falhou', r.status); return { enviado: false, motivo: `HTTP ${r.status}` }; }
     return { enviado: true };
   } catch (e) { console.error('Evolution: sem conexão', e?.message); return { enviado: false, motivo: 'sem conexão' }; }
 }
