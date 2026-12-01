@@ -38,11 +38,13 @@ comprador recebe um link de contingência no WhatsApp e a próxima verificação
 pedido tenta apenas os anexos pendentes, preservando os já aceitos.
 Em caso de reembolso, o acesso é revogado. Acesso não depende do app FIRME.
 
-Configure as variáveis indicadas em `.env.example` nas configurações do Vercel.
-Para o Fibermaxxing, subir **ambos** os PDFs ao R2 privado e configurar
-`R2_KEY_FIBERMAXXING_30` e `R2_KEY_FIBERMAXXING_CHECKLISTS`; sua compra só pode
-ser habilitada quando os dois arquivos estiverem acessíveis.
-O Premium também exige `R2_KEY_PLANNER_MARMITAS` e `R2_KEY_LISTAS_MARMITAS`.
+Configure as credenciais indicadas em `.env.example` nas configurações do Vercel.
+Os **12 nomes exatos dos PDFs já enviados** ao bucket `materiais-isabella-privado`
+estão no catálogo `api/_lib/receitas.js` e **não exigem cadastrar 12 variáveis**.
+As variáveis opcionais `R2_KEY_*` substituem o nome de cada arquivo se ele mudar.
+O Fibermaxxing sempre entrega ambos os PDFs; o Premium inclui o planner e as
+listas das marmitas. Antes de ativar, testar se **todos** os objetos existem e
+podem ser entregues, pois a verificação de configuração não consulta o bucket.
 O botão de pagamento **fica desabilitado** e `/api/pagar` devolve `503` enquanto
 `RECEITAS_ATIVAS=1` e as credenciais/objetos obrigatórios do plano não estiverem
 configurados. **Não ativar sem transações de teste e recebimento real dos PDFs**.
