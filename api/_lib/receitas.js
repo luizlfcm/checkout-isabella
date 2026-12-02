@@ -157,17 +157,21 @@ export function mensagemWhatsAppReceitas(reg, orderId) {
   const quantidade = arquivosDaCompra(reg.produto, reg.bumps).length;
   const nome = String(reg.nome || '').trim().split(/\s+/)[0].replace(/[\r\n*~_`]/g, '').slice(0, 35) || 'tudo bem';
   const plano = reg.produto === 'receitas_premium' ? 'Premium' : 'Essencial';
-  const abertura = reg.testeEntrega === true
-    ? '*TESTE DE ENTREGA* 🧪\nEsta é uma verificação técnica. *Nenhuma compra foi realizada e nenhum valor foi cobrado.*'
-    : `*Pagamento confirmado!* Seu *150 Almoços Fitness — ${plano}* já está liberado.`;
-  return `Olá, ${nome}! 💚\n\n${abertura}\n\n` +
-    `📚 *Você receberá ${quantidade} ${quantidade === 1 ? 'arquivo PDF' : 'arquivos PDF'} aqui no WhatsApp*, como documentos separados. Eles chegarão a seguir, um por um.\n\n` +
-    `📲 *Como usar:* toque no documento, abra o PDF e salve no celular. Você pode consultar as receitas quando quiser.\n\n` +
-    (reg.testeEntrega === true
-      ? `📧 No e-mail de teste, você receberá links para conferir os downloads (válidos por 48 horas).\n`
-      : `📧 Enviamos também links pessoais de download para o e-mail informado no pagamento. Guarde esse e-mail para baixar novamente.\n`) +
-    `❓ Dúvidas? suporte@isabellabianchi.com.br\n\n` +
-    `*Equipe Pulso* · Isabella Bianchi`;
+  const teste = reg.testeEntrega === true;
+  const abertura = teste
+    ? '🧪 *TESTE DE ENTREGA*\nEsta é uma verificação técnica. *Nenhuma compra foi realizada e nenhum valor foi cobrado.*'
+    : `✅ *Pagamento confirmado!*\nSeu *150 Almoços Fitness — ${plano}* está liberado. ✨`;
+  return `💚 *PULSO | SAÚDE EM MOVIMENTO*\n\nOlá, ${nome}!\n\n${abertura}\n\n` +
+    `📚 *Você receberá ${quantidade} ${quantidade === 1 ? 'arquivo PDF' : 'arquivos PDF'} aqui no WhatsApp*, como documentos separados. Eles serão enviados a seguir, um por um.\n\n` +
+    `*📲 Como aproveitar seus materiais:*\n` +
+    `1️⃣ Abra o primeiro PDF para começar pelas receitas.\n` +
+    `2️⃣ Salve os documentos no celular para consultar sempre que quiser.\n` +
+    `3️⃣ Confira o e-mail com seus links pessoais de download.\n\n` +
+    (teste
+      ? '📧 *E-mail de teste:* seus links privados são válidos por 48 horas.\n\n'
+      : '📧 *No seu e-mail:* você também encontrará os links pessoais para baixar novamente os materiais. Guarde essa mensagem!\n\n') +
+    `💬 *Precisa de ajuda?*\nsuporte@isabellabianchi.com.br\n\n` +
+    `*Pulso Saúde em Movimento*\n_Isabella Bianchi · Nutricionista_\n_Luiz Miranda · Treinador Esportivo_\n📲 @pulsosaudeemmovimento`;
 }
 
 const chaveWhatsApp = (id, parte) => `chk_wa_receitas:${id}:${parte}`;
@@ -235,7 +239,7 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
           mimetype: 'application/pdf',
           media: doc.url,
           fileName: doc.nomeArquivo,
-          caption: `${doc.ordem}/${documentos.length} · ${doc.nome}`,
+          caption: `📘 ${String(doc.ordem).padStart(2, '0')}/${documentos.length} · ${doc.nome}`,
         });
         if (!aceito) throw new Error('API não aceitou o documento');
         await cmd(['SET', arquivoKey, '1', 'EX', prazoRegistro]);
@@ -250,7 +254,7 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
       const fallbackKey = chaveWhatsApp(orderId, 'fallback');
       if (!(await cmd(['GET', fallbackKey]))) {
         const links = falhas.map((a) => `• *${a.nome}*\n${linkArquivo(orderId, a.slug)}`);
-        const aviso = `Alguns documentos não puderam ser anexados agora. Você pode baixar esses PDFs com segurança pelos links abaixo:\n\n${links.join('\n\n')}\n\nOs mesmos acessos estão no seu e-mail. Se precisar de ajuda, escreva para suporte@isabellabianchi.com.br.`;
+        const aviso = `Alguns documentos não puderam ser anexados agora. Você pode baixar esses PDFs com segurança pelos links abaixo:\n\n${links.join('\n\n')}\n\nOs mesmos acessos estão no seu e-mail. Se precisar de ajuda, escreva para suporte@isabellabianchi.com.br.\n\n*Pulso Saúde em Movimento* · Isabella Bianchi e Luiz Miranda 💚`;
         if (await postarEvolution(host, instance, key, 'sendText', { number: num, text: aviso })) {
           await cmd(['SET', fallbackKey, '1', 'EX', prazoRegistro]);
         }
@@ -261,8 +265,8 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
     const finalKey = chaveWhatsApp(orderId, 'concluido');
     if (!(await cmd(['GET', finalKey]))) {
       const recado = reg.testeEntrega === true
-        ? `✅ *Teste concluído!* A Evolution aceitou o envio dos ${documentos.length} PDFs. Confira se todos chegaram e abrem corretamente no celular. 💚`
-        : `✅ *Entrega concluída!* Enviamos ${documentos.length} PDFs do seu pedido acima.\n\nSe quiser baixar novamente, os links estão no seu e-mail. Bom proveito! 💚`;
+        ? `✅ *Teste concluído!* A Evolution aceitou o envio dos ${documentos.length} PDFs. Confira se todos chegaram e abrem corretamente no celular. Nenhuma cobrança foi realizada.\n\n*Pulso Saúde em Movimento* · Isabella Bianchi e Luiz Miranda 💚`
+        : `🎉 *Entrega concluída!*\n\nSeus ${documentos.length} PDFs foram enviados acima. Agora é só salvar os materiais e escolher por onde começar!\n\n📧 *Dica:* guarde o e-mail com seus links pessoais para baixar novamente quando precisar.\n\n*Pulso Saúde em Movimento*\n_Isabella Bianchi e Luiz Miranda_ 💚`;
       if (!(await postarEvolution(host, instance, key, 'sendText', { number: num, text: recado }))) {
         return { enviado: false, motivo: 'mensagem final pendente' };
       }
