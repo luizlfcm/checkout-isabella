@@ -27,6 +27,7 @@ test('homologação exige senha, assina o callback e não cria pagamentos ou env
   const redis = new Map();
   const urls = [];
   const publishes = [];
+  let simularErroQstash = true;
   try {
     Object.assign(process.env, {
       TESTE_ENTREGA_ATIVO: '1', RECEITAS_ATIVAS: '0',
@@ -51,6 +52,11 @@ test('homologação exige senha, assina o callback e não cria pagamentos ou env
       }
       if (String(url).startsWith('https://qstash.upstash.io/v2/publish/')) {
         publishes.push(opts.headers);
+        if (simularErroQstash) {
+          simularErroQstash = false;
+          return { ok: false, status: 400,
+            text: async () => JSON.stringify({ error: 'Campo inválido: ' + process.env.VERCEL_AUTOMATION_BYPASS_SECRET }) };
+        }
         return { ok: true };
       }
       throw new Error('Serviço inesperado: ' + url);
@@ -66,6 +72,12 @@ test('homologação exige senha, assina o callback e não cria pagamentos ou env
     await handler({ method: 'POST', headers: header, body: { acao: 'iniciar' } }, unconfigured);
     assert.equal(unconfigured.code, 412);
     process.env.VERCEL_AUTOMATION_BYPASS_SECRET = bypass;
+    const rejectedQstash = reply();
+    await handler({ method: 'POST', headers: header, body: { acao: 'iniciar' } }, rejectedQstash);
+    assert.equal(rejectedQstash.code, 503);
+    assert.match(rejectedQstash.body.error, /HTTP 400/);
+    assert.match(rejectedQstash.body.error, /Campo inválido/);
+    assert.doesNotMatch(rejectedQstash.body.error, /bypass-teste-nao-real/);
     const started = reply();
     await handler({ method: 'POST', headers: header, body: { acao: 'iniciar' } }, started);
     assert.equal(started.code, 202);
@@ -73,8 +85,8 @@ test('homologação exige senha, assina o callback e não cria pagamentos ou env
     assert.match(id, /^QT[a-f0-9]{32}$/);
     const target = 'https://pagamento.teste.com/api/testar-fila?probe=' + id;
     assert.ok(urls.includes('https://qstash.upstash.io/v2/publish/' + target));
-    assert.equal(publishes[0]['Upstash-Forward-x-vercel-protection-bypass'], bypass);
-    assert.equal(publishes[0]['Upstash-Redact-Fields'], 'headers');
+    assert.equal(publishes[1]['Upstash-Forward-x-vercel-protection-bypass'], bypass);
+    assert.equal(publishes[1]['Upstash-Redact-Fields'], 'headers');
 
     const rejected = reply();
     await handler({ method: 'POST', query: { probe: id }, headers: {} }, rejected);
