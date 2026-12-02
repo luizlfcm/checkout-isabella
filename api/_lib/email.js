@@ -57,7 +57,7 @@ function nomesComprados(reg) {
 
 const anexosMarcaPulso = () => [{ filename: 'pulso-logo.png', content: LOGO_PULSO_BASE64, content_id: 'pulso-logo' }];
 
-function molduraReceitas(titulo,miolo,{teste=false}={}) {
+function molduraReceitas(titulo,miolo,{teste=false,reembolso=false}={}) {
   return `<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -81,13 +81,13 @@ function molduraReceitas(titulo,miolo,{teste=false}={}) {
 <tr><td style="background-color:#071C36;border-radius:20px 20px 0 0;padding:24px 32px 19px" class="mobile-pad">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td align="left" valign="middle"><img src="cid:pulso-logo" width="147" height="55" alt="Pulso Saúde em Movimento" style="display:block;width:147px;height:auto;max-width:100%;border:0;color:#FFF8EC;font-size:18px;font-weight:bold"></td>
-<td align="right" valign="middle" style="font-size:10px;letter-spacing:1.5px;font-weight:bold;line-height:1.7;color:#E4C77F;text-transform:uppercase">SEUS MATERIAIS<br>ESTÃO AQUI</td>
+<td align="right" valign="middle" style="font-size:10px;letter-spacing:1.5px;font-weight:bold;line-height:1.7;color:#E4C77F;text-transform:uppercase">${reembolso?'INFORMAÇÕES DO<br>SEU PEDIDO':'SEUS MATERIAIS<br>ESTÃO AQUI'}</td>
 </tr></table></td></tr>
 <tr><td style="background-color:#D6A542;height:4px;font-size:1px;line-height:4px">&nbsp;</td></tr>
 <tr><td class="mobile-pad" style="background-color:#071C36;padding:34px 36px 36px">
-<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="font-size:11px;line-height:1.4;color:#F0D28A;font-weight:bold;letter-spacing:2px">${teste?'HOMOLOGAÇÃO · SEM COBRANÇA':'PULSO · ENTREGA DIGITAL'}</td></tr></table>
+<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="font-size:11px;line-height:1.4;color:#F0D28A;font-weight:bold;letter-spacing:2px">${reembolso?'PULSO · ATENDIMENTO':teste?'HOMOLOGAÇÃO · SEM COBRANÇA':'PULSO · ENTREGA DIGITAL'}</td></tr></table>
 <h1 class="hero-title" style="font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.14;color:#FFF8EC;margin:16px 0 15px;letter-spacing:-0.5px">${esc(titulo)}</h1>
-<p style="font-size:15px;line-height:1.75;color:#E8E8E2;margin:0">Mais praticidade para o seu dia a dia. Seus guias, receitas e materiais de apoio organizados em um só lugar.</p>
+<p style="font-size:15px;line-height:1.75;color:#E8E8E2;margin:0">${reembolso?'Informações importantes sobre seu pedido e seus acessos digitais.':'Mais praticidade para o seu dia a dia. Seus guias, receitas e materiais de apoio organizados em um só lugar.'}</p>
 </td></tr>
 <tr><td class="mobile-pad" style="background-color:#FFFFFF;padding:30px 36px 32px">
 ${miolo}
@@ -101,7 +101,7 @@ ${miolo}
 <p style="margin:0;color:#FFF8EC;font-size:13px;font-weight:bold;letter-spacing:0.5px">PULSO <span style="color:#D6A542">·</span> SAÚDE EM MOVIMENTO</p>
 <p style="margin:7px 0 0;color:#C9D2DF;font-size:12px;line-height:1.6">Isabella Bianchi · Nutricionista<br>@pulsosaudeemmovimento</p>
 </td></tr>
-<tr><td style="padding:20px 14px 0;text-align:center;color:#64748B;font-size:11px;line-height:1.65">Mensagem de entrega digital referente ao e-mail informado no checkout.<br>Guarde este e-mail para encontrar seus materiais sempre que precisar.</td></tr>
+<tr><td style="padding:20px 14px 0;text-align:center;color:#64748B;font-size:11px;line-height:1.65">Mensagem de entrega digital referente ao e-mail informado no checkout.<br>${reembolso?'Caso precise de mais informações, entre em contato com nossa equipe.':'Guarde este e-mail para encontrar seus materiais sempre que precisar.'}</td></tr>
 </table>
 </td></tr></table>
 </body></html>`;
@@ -220,7 +220,7 @@ export async function enviarReembolso(reg) {
   if (ehReceitas(reg.produto)) {
     const titulo = reg.produto === 'receitas_premium' ? '150 Almoços Fitness Premium' : '150 Almoços Fitness Essencial';
     const miolo = `<p>O reembolso do seu pedido de <b>${esc(titulo)}</b> foi registrado. Os links de acesso deste pedido foram desativados.</p><p>Se precisar de ajuda, escreva para <a href="mailto:suporte@isabellabianchi.com.br">suporte@isabellabianchi.com.br</a>.</p>`;
-    return resend(reg.email, `Reembolso registrado — ${titulo}`, molduraReceitas('Reembolso registrado', miolo), `O reembolso do seu pedido de ${titulo} foi registrado. Suporte: suporte@isabellabianchi.com.br`, '', 'suporte@isabellabianchi.com.br', anexosMarcaPulso());
+    return resend(reg.email, `Reembolso registrado — ${titulo}`, molduraReceitas('Reembolso registrado', miolo, {reembolso:true}), `O reembolso do seu pedido de ${titulo} foi registrado. Suporte: suporte@isabellabianchi.com.br`, '', 'suporte@isabellabianchi.com.br', anexosMarcaPulso());
   }
   const p = PRODUTOS[reg.produto];
   if (!p) return { enviado: false, motivo: 'produto desconhecido' };
