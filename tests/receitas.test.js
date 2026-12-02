@@ -78,7 +78,8 @@ test('WhatsApp anuncia anexos reais e links de e-mail, com URL autenticada termi
     assert.match(basico, /@pulsosaudeemmovimento/);
     assert.match(basico, /3 arquivos PDF.*WhatsApp/);
     assert.match(basico, /como documentos separados/);
-    assert.match(basico, /links pessoais de download para o e-mail/);
+    assert.match(basico, /e-mail com seus links pessoais de download/);
+    assert.match(basico, /No seu e-mail:/);
     const premium = mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_premium', bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'] }, pedido);
     assert.match(premium, /12 arquivos PDF.*WhatsApp/);
     assert.match(premium, /links pessoais/);
