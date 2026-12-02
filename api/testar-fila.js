@@ -27,6 +27,11 @@ async function publicar() {
     return { status: 412, body: { error: 'Credenciais do QStash incompletas.' } };
   }
 
+  const bypass = String(process.env.VERCEL_AUTOMATION_BYPASS_SECRET || '').trim();
+  if (!bypass) {
+    return { status: 412, body: { error: 'Chave de automação da Vercel indisponível neste deployment Preview. Confirme a variável de sistema e faça um novo deploy.' } };
+  }
+
   const id = 'QT' + randomBytes(16).toString('hex');
   const trava = await cmd(['SET', 'chk_qstash_teste:limite', id, 'NX', 'EX', '3600']);
   if (trava !== 'OK') return { status: 429, body: { error: 'Já houve teste da fila recentemente. Aguarde uma hora.' } };
@@ -42,6 +47,10 @@ async function publicar() {
         'Upstash-Delay': '3s',
         'Upstash-Retries': '2',
         'Upstash-Deduplication-Id': 'teste-' + id,
+        // QStash repassa o segredo apenas para o endpoint Vercel protegido.
+        'Upstash-Forward-x-vercel-protection-bypass': bypass,
+        // Não expor o segredo de automação nos logs de mensagens do QStash.
+        'Upstash-Redact-Fields': 'headers',
       },
       body: '',
       signal: AbortSignal.timeout(12000),
