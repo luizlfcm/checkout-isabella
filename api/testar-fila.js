@@ -70,7 +70,7 @@ async function publicar() {
         // QStash repassa o segredo apenas para o endpoint Vercel protegido.
         'Upstash-Forward-x-vercel-protection-bypass': bypass,
         // Não expor o segredo de automação nos logs de mensagens do QStash.
-        'Upstash-Redact-Fields': 'headers',
+        'Upstash-Redact-Fields': 'header[x-vercel-protection-bypass]',
       },
       body: '',
       signal: AbortSignal.timeout(12000),
