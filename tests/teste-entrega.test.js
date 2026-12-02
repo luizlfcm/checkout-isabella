@@ -152,12 +152,19 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.match(emailBody.subject, /\[TESTE\]/);
     assert.equal(emailBody.to[0], 'cliente@example.test');
     assert.equal(emailBody.reply_to, 'suporte@isabellabianchi.com.br');
-    assert.match(emailBody.text, /TESTE de entrega/);
+    assert.match(emailBody.text, /TESTE TÉCNICO/);
     assert.doesNotMatch(emailBody.text, /pagamento.*confirmado/i);
-    assert.match(emailBody.html, /Como acessar seus materiais:/);
-    assert.match(emailBody.html, /toque ou clique nos links verdes/);
-    assert.match(emailBody.html, /Baixar PDF: 150 Almoços Fitness/);
-    assert.match(emailBody.text, /clique nos links abaixo/);
+    assert.match(emailBody.html, /Como aproveitar seus materiais/);
+    assert.match(emailBody.html, /ABRIR E BAIXAR PDF/);
+    assert.match(emailBody.html, /150 Almoços Fitness/);
+    assert.match(emailBody.text, /PDFs disponíveis/);
+    assert.match(emailBody.html, /cid:pulso-logo/);
+    assert.equal(emailBody.attachments.length, 1);
+    assert.equal(emailBody.attachments[0].content_id, 'pulso-logo');
+    assert.equal(emailBody.attachments[0].filename, 'pulso-logo.png');
+    assert.match(emailBody.attachments[0].content, /^iVBORw0KGgo/);
+    assert.equal(emailBody.attachments[0].content.length > 10000, true);
+    assert.equal((emailBody.html.match(/ABRIR E BAIXAR PDF/g) || []).length, 3);
 
     // Simula a expiração da trava de uma hora e valida a entrega integral do
     // Premium com os três bumps, sem cobrar nem misturar materiais de clientes.
@@ -181,7 +188,13 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     ]);
     const emailsPremium = chamadas.filter((x) => x.url === 'https://api.resend.com/emails');
     assert.equal(emailsPremium.length, 2);
-    assert.match(JSON.parse(emailsPremium[1].opt.body).subject, /Premium/);
+    const corpoPremium = JSON.parse(emailsPremium[1].opt.body);
+    assert.match(corpoPremium.subject, /Premium/);
+    assert.equal((corpoPremium.html.match(/ABRIR E BAIXAR PDF/g) || []).length, 12);
+    assert.match(corpoPremium.html, /Fibermaxxing/);
+    assert.match(corpoPremium.html, /Pulso Saúde em Movimento/);
+    assert.doesNotMatch(corpoPremium.html, /firme-compacto/);
+    assert.equal(corpoPremium.attachments.length, 1);
 
     res = response();
     await handler(request('enviar', true, 'AUTORIZO_O_ENVIO_DE_TESTE'), res);
