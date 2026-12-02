@@ -169,7 +169,7 @@ export function mensagemWhatsAppReceitas(reg, orderId) {
     `3️⃣ Confira o e-mail com seus links pessoais de download.\n\n` +
     (teste
       ? '📧 *E-mail de teste:* seus links privados são válidos por 48 horas.\n\n'
-      : '📧 *No seu e-mail:* você também encontrará os links pessoais para baixar novamente os materiais. Guarde essa mensagem!\n\n') +
+      : '📧 *No seu e-mail:* você também encontrará os links pessoais para baixar novamente os materiais. Guarde esse e-mail para acessar novamente!\n\n') +
     `💬 *Precisa de ajuda?*\nsuporte@isabellabianchi.com.br\n\n` +
     `*Pulso Saúde em Movimento*\n_Isabella Bianchi · Nutricionista_\n_Luiz Miranda · Treinador Esportivo_\n📲 @pulsosaudeemmovimento`;
 }
