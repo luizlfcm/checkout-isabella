@@ -99,7 +99,7 @@ ${miolo}
 </table></td></tr>
 <tr><td style="background-color:#071C36;border-radius:0 0 20px 20px;padding:23px 28px;text-align:center">
 <p style="margin:0;color:#FFF8EC;font-size:13px;font-weight:bold;letter-spacing:0.5px">PULSO <span style="color:#D6A542">·</span> SAÚDE EM MOVIMENTO</p>
-<p style="margin:7px 0 0;color:#C9D2DF;font-size:12px;line-height:1.6">Isabella Bianchi · Nutricionista<br>@pulsosaudeemmovimento</p>
+<p style="margin:7px 0 0;color:#C9D2DF;font-size:12px;line-height:1.6">Isabella Bianchi · Nutricionista<br>Luiz Miranda · Treinador Esportivo<br>@pulsosaudeemmovimento</p>
 </td></tr>
 <tr><td style="padding:20px 14px 0;text-align:center;color:#64748B;font-size:11px;line-height:1.65">Mensagem de entrega digital referente ao e-mail informado no checkout.<br>${reembolso?'Caso precise de mais informações, entre em contato com nossa equipe.':'Guarde este e-mail para encontrar seus materiais sempre que precisar.'}</td></tr>
 </table>
@@ -159,7 +159,7 @@ async function enviarEntregaReceitas(reg,orderId) {
   </td></tr></table>
   <p style="margin:20px 0 0;color:#475569;font-size:13px;line-height:1.75">${teste?'Confira se todos os PDFs abrem corretamente nos seus dispositivos.':'Este e-mail foi enviado para o endereço informado na compra. Guarde-o: os links são pessoais e dão acesso aos seus materiais digitais.'}</p>
   <p style="margin:13px 0 0;color:#64748B;font-size:12px;line-height:1.7">Os PDFs também são enviados como documentos pelo WhatsApp. O produto é digital; não inclui refeições prontas.</p>
-  <p style="margin:22px 0 0;font-size:14px;color:#071C36"><strong>Com carinho,</strong><br>Equipe Pulso · Isabella Bianchi</p>`;
+  <p style="margin:22px 0 0;font-size:14px;color:#071C36"><strong>Com carinho,</strong><br>Equipe Pulso · Isabella Bianchi e Luiz Miranda</p>`;
   const texto=`Olá${primeiro?', '+primeiro:''}!\n${teste?'TESTE TÉCNICO. Nenhuma compra ou cobrança foi realizada.':'Seu pagamento foi confirmado.'}\n${titulo} — ${links.length} PDFs disponíveis.\n\n${links.map(a=>`${a.nome}\n${a.url}`).join('\n\n')}\n\n${teste?'Links de teste expiram em 48 horas.':'Guarde este e-mail para acessar seus materiais.'}\nSuporte: suporte@isabellabianchi.com.br`;
   return resend(reg.email,`${teste?'[TESTE] ':''}${titulo} — seus materiais estão liberados`,
     molduraReceitas(teste?'Entrega de teste: materiais disponíveis':'Seus materiais estão liberados!',miolo,{teste}),
