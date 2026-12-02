@@ -159,6 +159,7 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.match(emailBody.html, /150 Almoços Fitness/);
     assert.match(emailBody.text, /PDFs disponíveis/);
     assert.match(emailBody.html, /cid:pulso-logo/);
+    assert.match(emailBody.html, /Luiz Miranda · Treinador Esportivo/);
     assert.equal(emailBody.attachments.length, 1);
     assert.equal(emailBody.attachments[0].content_id, 'pulso-logo');
     assert.equal(emailBody.attachments[0].filename, 'pulso-logo.png');
@@ -193,6 +194,7 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.equal((corpoPremium.html.match(/ABRIR E BAIXAR PDF/g) || []).length, 12);
     assert.match(corpoPremium.html, /Fibermaxxing/);
     assert.match(corpoPremium.html, /Pulso Saúde em Movimento/);
+    assert.match(corpoPremium.html, /Equipe Pulso · Isabella Bianchi e Luiz Miranda/);
     assert.doesNotMatch(corpoPremium.html, /firme-compacto/);
     assert.equal(corpoPremium.attachments.length, 1);
 
