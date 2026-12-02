@@ -86,7 +86,7 @@ test('homologação exige senha, assina o callback e não cria pagamentos ou env
     const target = 'https://pagamento.teste.com/api/testar-fila?probe=' + id;
     assert.ok(urls.includes('https://qstash.upstash.io/v2/publish/' + target));
     assert.equal(publishes[1]['Upstash-Forward-x-vercel-protection-bypass'], bypass);
-    assert.equal(publishes[1]['Upstash-Redact-Fields'], 'headers');
+    assert.equal(publishes[1]['Upstash-Redact-Fields'], 'header[x-vercel-protection-bypass]');
 
     const rejected = reply();
     await handler({ method: 'POST', query: { probe: id }, headers: {} }, rejected);
