@@ -22,6 +22,26 @@ function destino(id) {
   return base + '/api/testar-fila?probe=' + id;
 }
 
+// Mantém o motivo devolvido pela API do QStash sem revelar credenciais no navegador.
+async function motivoSeguroQStash(res, bypass) {
+  const corpo = String(await res.text().catch(() => '')).slice(0, 4096);
+  let msg = corpo;
+  try {
+    const json = JSON.parse(corpo);
+    msg = typeof json?.error === 'string' ? json.error :
+      typeof json?.message === 'string' ? json.message : corpo;
+  } catch { /* resposta não JSON */ }
+  for (const segredo of [bypass, process.env.QSTASH_TOKEN, process.env.KV_REST_API_TOKEN]) {
+    if (typeof segredo === 'string' && segredo.length >= 8) msg = msg.split(segredo).join('[oculto]');
+  }
+  msg = msg.replace(/Bearer\s+[^\s"']+/gi, 'Bearer [oculto]')
+    .replace(/https?:\/\/[^\s"'<>]+/gi, '[url]')
+    .replace(/[A-Za-z0-9+/_=-]{48,}/g, '[oculto]')
+    .replace(/[\x00-\x1f\x7f]/g, ' ')
+    .trim().slice(0, 240);
+  return msg || 'sem descrição da API';
+}
+
 async function publicar() {
   if (!process.env.QSTASH_TOKEN || !process.env.QSTASH_CURRENT_SIGNING_KEY || !process.env.QSTASH_NEXT_SIGNING_KEY) {
     return { status: 412, body: { error: 'Credenciais do QStash incompletas.' } };
@@ -55,7 +75,11 @@ async function publicar() {
       body: '',
       signal: AbortSignal.timeout(12000),
     });
-    if (!r.ok) throw new Error('QStash recusou a publicação (HTTP ' + r.status + ')');
+    if (!r.ok) {
+      const motivo = await motivoSeguroQStash(r, bypass);
+      console.warn('qstash: publicação recusada', { http: r.status, motivo });
+      throw new Error('QStash recusou a publicação (HTTP ' + r.status + '): ' + motivo);
+    }
     return { status: 202, body: { ok: true, id, estado: 'aguardando retorno assinado' } };
   } catch (e) {
     await cmd(['DEL', CHAVE(id)]).catch(() => {});
