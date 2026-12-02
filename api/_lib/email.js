@@ -1,6 +1,7 @@
 // E-mails via Resend: entrega, reembolso e recuperação de vendas.
 // Só envia se RESEND_API_KEY estiver configurada. Falhas nunca derrubam a liberação.
 import { createHash } from 'crypto';
+import { LOGO_PULSO_BASE64 } from './pulso-logo.js';
 import { PRODUTOS } from './produtos.js';
 import { tokenDownload, PDFS_POR_ACESSO } from './entrega.js';
 import { ehReceitas, arquivosDaCompra, linkArquivo } from './receitas.js';
@@ -33,11 +34,12 @@ Reembolso em até ${GARANTIA()} dias · Pagamento e demais assuntos: <a href="ma
 
 const botao = (href, rotulo) => `<p style="margin:24px 0 4px;text-align:center"><a href="${esc(href)}" style="display:inline-block;background:${COR};color:#fff;text-decoration:none;font-weight:700;padding:14px 26px;border-radius:14px;font-size:16px">${esc(rotulo)}</a></p>`;
 
-async function resend(to, subject, html, text, agendarEm = '', replyTo = CONTATO()) {
+async function resend(to, subject, html, text, agendarEm = '', replyTo = CONTATO(), attachments = []) {
   const key = process.env.RESEND_API_KEY;
   if (!key) return { enviado: false, motivo: 'resend não configurado' };
   const de = process.env.EMAIL_FROM || process.env.EMAIL_REMETENTE || 'Isabella Bianchi <noreply@send.isabellabianchi.com.br>';
   const body = { from: de, to: [to], subject, html, text, reply_to: replyTo };
+  if (attachments.length) body.attachments = attachments;
   if (agendarEm) body.scheduled_at = agendarEm; // ISO 8601; o Resend aceita até 30 dias à frente
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -53,34 +55,115 @@ function nomesComprados(reg) {
   return [p.nome, ...p.bumps.filter((b) => (reg.bumps || []).includes(b.id)).map((b) => b.nome)];
 }
 
-function molduraReceitas(titulo, miolo) {
-  return `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><body style="margin:0;background:#fff8ec;font-family:Arial,sans-serif;color:#071c36">
-  <table width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:24px 12px">
-  <table width="540" cellspacing="0" cellpadding="0" style="width:100%;max-width:540px;background:white;border-radius:18px;overflow:hidden;border:1px solid #e6e1d5">
-  <tr><td style="background:#071c36;color:white;padding:24px;font-size:15px;letter-spacing:1px">PULSO · ISABELLA BIANCHI</td></tr>
-  <tr><td style="padding:28px 24px"><h1 style="margin:0 0 16px;color:#071c36;font-size:24px">${esc(titulo)}</h1><div style="font-size:16px;line-height:1.6">${miolo}</div></td></tr>
-  <tr><td style="padding:18px 24px;background:#f8f5ed;font-size:13px;line-height:1.6;color:#4b5563">7 dias de garantia. Suporte: <a href="mailto:suporte@isabellabianchi.com.br" style="color:#071c36">suporte@isabellabianchi.com.br</a><br>Pagamento processado pelo Mercado Pago em nome do responsável financeiro pela Pulso Saúde em Movimento.</td></tr>
-  </table></td></tr></table></body></html>`;
+const anexosMarcaPulso = () => [{ filename: 'pulso-logo.png', content: LOGO_PULSO_BASE64, content_id: 'pulso-logo' }];
+
+function molduraReceitas(titulo,miolo,{teste=false,reembolso=false}={}) {
+  return `<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>${esc(titulo)} | Pulso Saúde em Movimento</title>
+<style>
+@media only screen and (max-width:620px) {
+  .mobile-pad { padding-left:20px!important;padding-right:20px!important; }
+  .hero-title { font-size:29px!important;line-height:1.16!important; }
+  .small-mobile { font-size:13px!important; }
+}
+</style>
+</head>
+<body style="margin:0;padding:0;background-color:#F4F1E9;color:#071C36;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%;">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">${teste?'TESTE DE ENTREGA · Nenhuma compra ou cobrança realizada.':'Seu acesso aos materiais Pulso está disponível. Confira os PDFs do seu pedido.'}</div>
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color:#F4F1E9">
+<tr><td align="center" style="padding:28px 12px 32px">
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;border-collapse:separate">
+<tr><td style="background-color:#071C36;border-radius:20px 20px 0 0;padding:24px 32px 19px" class="mobile-pad">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td align="left" valign="middle"><img src="cid:pulso-logo" width="147" height="55" alt="Pulso Saúde em Movimento" style="display:block;width:147px;height:auto;max-width:100%;border:0;color:#FFF8EC;font-size:18px;font-weight:bold"></td>
+<td align="right" valign="middle" style="font-size:10px;letter-spacing:1.5px;font-weight:bold;line-height:1.7;color:#E4C77F;text-transform:uppercase">${reembolso?'INFORMAÇÕES DO<br>SEU PEDIDO':'SEUS MATERIAIS<br>ESTÃO AQUI'}</td>
+</tr></table></td></tr>
+<tr><td style="background-color:#D6A542;height:4px;font-size:1px;line-height:4px">&nbsp;</td></tr>
+<tr><td class="mobile-pad" style="background-color:#071C36;padding:34px 36px 36px">
+<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="font-size:11px;line-height:1.4;color:#F0D28A;font-weight:bold;letter-spacing:2px">${reembolso?'PULSO · ATENDIMENTO':teste?'HOMOLOGAÇÃO · SEM COBRANÇA':'PULSO · ENTREGA DIGITAL'}</td></tr></table>
+<h1 class="hero-title" style="font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.14;color:#FFF8EC;margin:16px 0 15px;letter-spacing:-0.5px">${esc(titulo)}</h1>
+<p style="font-size:15px;line-height:1.75;color:#E8E8E2;margin:0">${reembolso?'Informações importantes sobre seu pedido e seus acessos digitais.':'Mais praticidade para o seu dia a dia. Seus guias, receitas e materiais de apoio organizados em um só lugar.'}</p>
+</td></tr>
+<tr><td class="mobile-pad" style="background-color:#FFFFFF;padding:30px 36px 32px">
+${miolo}
+</td></tr>
+<tr><td class="mobile-pad" style="background-color:#FFF8EC;padding:23px 36px;border-top:1px solid #ECE2D3">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+<tr><td style="font-size:13px;line-height:1.8;color:#475569"><strong style="color:#071C36">Precisa de ajuda?</strong><br>Fale com nossa equipe: <a href="mailto:suporte@isabellabianchi.com.br" style="color:#168B52;font-weight:bold;text-decoration:underline">suporte@isabellabianchi.com.br</a></td></tr>
+<tr><td style="padding-top:14px;font-size:12px;line-height:1.65;color:#64748B">Garantia de 7 dias para compras elegíveis. Pagamento processado pelo Mercado Pago em nome do responsável financeiro pela Pulso Saúde em Movimento.</td></tr>
+</table></td></tr>
+<tr><td style="background-color:#071C36;border-radius:0 0 20px 20px;padding:23px 28px;text-align:center">
+<p style="margin:0;color:#FFF8EC;font-size:13px;font-weight:bold;letter-spacing:0.5px">PULSO <span style="color:#D6A542">·</span> SAÚDE EM MOVIMENTO</p>
+<p style="margin:7px 0 0;color:#C9D2DF;font-size:12px;line-height:1.6">Isabella Bianchi · Nutricionista<br>Luiz Miranda · Treinador Esportivo<br>@pulsosaudeemmovimento</p>
+</td></tr>
+<tr><td style="padding:20px 14px 0;text-align:center;color:#64748B;font-size:11px;line-height:1.65">Mensagem de entrega digital referente ao e-mail informado no checkout.<br>${reembolso?'Caso precise de mais informações, entre em contato com nossa equipe.':'Guarde este e-mail para encontrar seus materiais sempre que precisar.'}</td></tr>
+</table>
+</td></tr></table>
+</body></html>`;
 }
 
-async function enviarEntregaReceitas(reg, orderId) {
-  const links = arquivosDaCompra(reg.produto, reg.bumps).map((a) => [a.nome, linkArquivo(orderId, a.slug)]);
-  if (!orderId || links.some((a) => !a[1])) return { enviado: false, motivo: 'links de entrega incompletos' };
-  const teste = reg.testeEntrega === true;
-  const primeiro = primeiroNome(reg.nome);
-  const titulo = reg.produto === 'receitas_premium' ? '150 Almoços Fitness Premium' : '150 Almoços Fitness Essencial';
-  const lista = links.map(([nome, url]) => `<li style="padding:7px 0"><a href="${esc(url)}" style="color:#176b46;font-weight:bold">Baixar PDF: ${esc(nome)}</a></li>`).join('');
-  const abertura = teste
-    ? `<p><b>Este é um teste técnico de entrega.</b> Nenhuma compra foi feita e nenhum valor foi cobrado. Estamos verificando os links do <b>${esc(titulo)}</b>.</p>`
-    : `<p>Seu pagamento foi confirmado. Obrigada por escolher o <b>${esc(titulo)}</b>.</p>`;
-  const miolo = `<p>Olá${primeiro ? ', ' + esc(primeiro) : ''}!</p>${abertura}
-  <p><b>Como acessar seus materiais:</b> toque ou clique nos links verdes abaixo para abrir ou baixar cada PDF. Depois, você pode salvá-los no celular ou computador.</p>
-  <ul style="padding-left:22px">${lista}</ul>
-  <p>${teste ? 'Estes links de homologação expiram em 48 horas. Confira se os PDFs abrem no celular ou computador.' : 'Você pode guardar este e-mail e baixar seus guias quando precisar, pelo celular ou computador.'}</p>
-  <p style="font-size:14px;color:#536171">O conteúdo é digital (PDF), não são marmitas prontas. Os arquivos PDF são enviados separadamente no WhatsApp; por e-mail, você recebe estes links pessoais.</p>
-  <p style="font-size:13px">${teste ? 'Dúvidas sobre este teste?' : 'Dúvidas ou garantia de 7 dias?'} Responda este e-mail ou escreva para <a href="mailto:suporte@isabellabianchi.com.br">suporte@isabellabianchi.com.br</a>.</p>`;
-  const plain = `Olá${primeiro ? ', '+primeiro : ''}! ${teste ? 'TESTE de entrega, sem compra ou cobrança.' : `Seu pagamento de ${titulo} foi confirmado.`}\n\nCOMO ACESSAR: clique nos links abaixo para abrir ou baixar cada PDF e salvá-lo no celular ou computador.\n\n${links.map(([a,b]) => `Baixar PDF: ${a}\n${b}`).join('\n\n')}\n\nSuporte: suporte@isabellabianchi.com.br`;
-  return resend(reg.email, `${teste ? '[TESTE] ' : ''}${titulo} — seus materiais estão aqui`, molduraReceitas(teste ? 'Teste de entrega de materiais' : 'Sua compra foi confirmada!', miolo), plain, '', 'suporte@isabellabianchi.com.br');
+async function enviarEntregaReceitas(reg,orderId) {
+  const arquivos=arquivosDaCompra(reg.produto,reg.bumps);
+  const links=arquivos.map(a=>({...a,url:linkArquivo(orderId,a.slug)}));
+  if(!orderId||links.some(a=>!a.url))return {enviado:false,motivo:'links de entrega incompletos'};
+  const teste=reg.testeEntrega===true;
+  const primeiro=primeiroNome(reg.nome);
+  const titulo=reg.produto==='receitas_premium'?'150 Almoços Fitness Premium':'150 Almoços Fitness Essencial';
+  const grupos=[
+    {titulo:'01 · Seu guia e materiais essenciais', slugs:['receitas150','substituicoes','lista','planner']},
+    {titulo:'02 · Organização e receitas práticas', slugs:['marmitas','plannerMarmitas','listasMarmitas','lanches']},
+    {titulo:'03 · Conteúdos adicionais', slugs:['airfryer60','sobremesas60','fibermaxxing30','fibermaxxingChecklist']},
+  ];
+  let n=0;
+  const secoes=grupos.map(grupo=>{
+    const itens=links.filter(a=>grupo.slugs.includes(a.slug));
+    if(!itens.length)return '';
+    const linhas=itens.map(item=>{
+      const numero=String(++n).padStart(2,'0');
+      return `<tr><td style="padding:13px 15px;border-bottom:1px solid #EAEFF1">
+      <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
+      <td width="40" valign="top" style="width:40px;padding-top:1px;font-size:12px;font-weight:bold;color:#B08940">${numero}</td>
+      <td valign="top" style="font-size:15px;line-height:1.45;color:#071C36;font-weight:bold">${esc(item.nome)}<br><span style="font-size:12px;line-height:1.6;font-weight:normal;color:#64748B">Documento PDF · acesso pessoal</span></td>
+      </tr></table>
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:10px"><tr><td bgcolor="#168B52" style="background-color:#168B52;border-radius:8px">
+      <a href="${esc(item.url)}" style="display:inline-block;border-radius:8px;padding:10px 16px;color:#FFFFFF;font-size:13px;line-height:1.3;font-weight:bold;text-decoration:none">ABRIR E BAIXAR PDF</a>
+      </td></tr></table>
+      </td></tr>`;
+    }).join('');
+    return `<h2 style="font-size:13px;line-height:1.5;letter-spacing:0.3px;color:#071C36;margin:28px 0 11px">${esc(grupo.titulo)}</h2>
+    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #EAEFF1;border-radius:12px;border-collapse:separate;background-color:#FCFDFD">${linhas}</table>`;
+  }).join('');
+  const avisoTeste=teste?`<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 24px;background-color:#FFF4D9;border:1px solid #E5C778;border-radius:10px"><tr><td style="padding:15px 16px;font-size:13px;line-height:1.7;color:#6B4A12"><strong>TESTE TÉCNICO DE ENTREGA</strong><br>Nenhuma compra foi realizada e nenhum valor foi cobrado. Os links deste teste expiram em 48 horas.</td></tr></table>`:'';
+  const miolo=`${avisoTeste}
+  <p style="font-size:17px;line-height:1.5;margin:0 0 12px;color:#071C36"><strong>Olá${primeiro?', '+esc(primeiro):''}! 💚</strong></p>
+  <p style="font-size:15px;line-height:1.75;margin:0 0 20px;color:#425466">${teste?'Preparamos esta entrega para validar seus materiais.':'Seu pagamento foi confirmado e seus materiais estão liberados. Obrigada por confiar na Pulso!'} Você pode acessar cada PDF pelos botões abaixo.</p>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#F1F5F7;border:1px solid #E0E8ED;border-radius:12px"><tr>
+  <td style="padding:18px 20px">
+    <span style="font-size:29px;line-height:1;color:#071C36;font-weight:bold">${links.length}</span>
+    <span style="font-size:12px;line-height:1.6;color:#425466;font-weight:bold;letter-spacing:0.4px"> ${links.length===1?'MATERIAL DIGITAL':'MATERIAIS DIGITAIS'} DISPONÍVEIS</span><br>
+    <span style="font-size:12px;color:#64748B;line-height:1.8">Acesse pelo celular ou computador, sem instalar aplicativo.</span>
+  </td></tr></table>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:22px"><tr><td align="center" bgcolor="#168B52" style="background-color:#168B52;border-radius:10px">
+    <a href="${esc(links[0].url)}" style="display:block;padding:17px 20px;color:#FFFFFF;text-decoration:none;font-size:16px;line-height:1.4;font-weight:bold">ABRIR MEU GUIA PRINCIPAL</a>
+  </td></tr></table>
+  <p style="margin:11px 0 0;color:#64748B;font-size:12px;line-height:1.65;text-align:center">Ou escolha cada conteúdo separadamente na lista abaixo.</p>
+  ${secoes}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:27px;background-color:#FFF8EC;border-left:4px solid #D6A542"><tr><td style="padding:17px 19px">
+  <strong style="font-size:14px;color:#071C36">Como aproveitar seus materiais</strong>
+  <p style="font-size:13px;line-height:1.75;color:#475569;margin:9px 0 0">1. Clique em <strong>Abrir e baixar PDF</strong> no conteúdo desejado.<br>2. Salve o arquivo no celular ou computador.<br>3. Consulte suas receitas e planejamentos quando precisar.</p>
+  </td></tr></table>
+  <p style="margin:20px 0 0;color:#475569;font-size:13px;line-height:1.75">${teste?'Confira se todos os PDFs abrem corretamente nos seus dispositivos.':'Este e-mail foi enviado para o endereço informado na compra. Guarde-o: os links são pessoais e dão acesso aos seus materiais digitais.'}</p>
+  <p style="margin:13px 0 0;color:#64748B;font-size:12px;line-height:1.7">Os PDFs também são enviados como documentos pelo WhatsApp. O produto é digital; não inclui refeições prontas.</p>
+  <p style="margin:22px 0 0;font-size:14px;color:#071C36"><strong>Com carinho,</strong><br>Equipe Pulso · Isabella Bianchi e Luiz Miranda</p>`;
+  const texto=`Olá${primeiro?', '+primeiro:''}!\n${teste?'TESTE TÉCNICO. Nenhuma compra ou cobrança foi realizada.':'Seu pagamento foi confirmado.'}\n${titulo} — ${links.length} PDFs disponíveis.\n\n${links.map(a=>`${a.nome}\n${a.url}`).join('\n\n')}\n\n${teste?'Links de teste expiram em 48 horas.':'Guarde este e-mail para acessar seus materiais.'}\nSuporte: suporte@isabellabianchi.com.br`;
+  return resend(reg.email,`${teste?'[TESTE] ':''}${titulo} — seus materiais estão liberados`,
+    molduraReceitas(teste?'Entrega de teste: materiais disponíveis':'Seus materiais estão liberados!',miolo,{teste}),
+    texto,'','suporte@isabellabianchi.com.br',anexosMarcaPulso());
 }
 
 export async function enviarEntrega(reg, orderId = '') {
@@ -137,7 +220,7 @@ export async function enviarReembolso(reg) {
   if (ehReceitas(reg.produto)) {
     const titulo = reg.produto === 'receitas_premium' ? '150 Almoços Fitness Premium' : '150 Almoços Fitness Essencial';
     const miolo = `<p>O reembolso do seu pedido de <b>${esc(titulo)}</b> foi registrado. Os links de acesso deste pedido foram desativados.</p><p>Se precisar de ajuda, escreva para <a href="mailto:suporte@isabellabianchi.com.br">suporte@isabellabianchi.com.br</a>.</p>`;
-    return resend(reg.email, `Reembolso registrado — ${titulo}`, molduraReceitas('Reembolso registrado', miolo), `O reembolso do seu pedido de ${titulo} foi registrado. Suporte: suporte@isabellabianchi.com.br`, '', 'suporte@isabellabianchi.com.br');
+    return resend(reg.email, `Reembolso registrado — ${titulo}`, molduraReceitas('Reembolso registrado', miolo, {reembolso:true}), `O reembolso do seu pedido de ${titulo} foi registrado. Suporte: suporte@isabellabianchi.com.br`, '', 'suporte@isabellabianchi.com.br', anexosMarcaPulso());
   }
   const p = PRODUTOS[reg.produto];
   if (!p) return { enviado: false, motivo: 'produto desconhecido' };
