@@ -53,6 +53,12 @@ export async function enfileirarWhatsApp(id) {
     throw new Error('QStash não configurado para entrega privada');
   }
 
+  // Somente em Preview: permitir que o QStash atravesse a Vercel Authentication.
+  // A assinatura JWT do callback continua obrigatória e o destino assinado não muda.
+  const preview = process.env.VERCEL_ENV === 'preview';
+  const bypass = preview ? String(process.env.VERCEL_AUTOMATION_BYPASS_SECRET || '').trim() : '';
+  if (preview && !bypass) throw new Error('Bypass da Vercel ausente no Preview; entrega não agendada');
+
   const reserva = await cmd(['SET', CHAVE_FILA(id), 'reservando', 'NX', 'EX', '60']);
   if (reserva !== 'OK') return { enfileirado: true, existente: true };
 
@@ -68,6 +74,11 @@ export async function enfileirarWhatsApp(id) {
         'Upstash-Retries': '8',
         'Upstash-Retry-Delay': 'min(900000,pow(2,retried)*30000)',
         'Upstash-Deduplication-Id': 'pdfs-' + id,
+        ...(preview ? {
+          // QStash encaminha o segredo apenas ao worker e o oculta dos seus logs.
+          'Upstash-Forward-x-vercel-protection-bypass': bypass,
+          'Upstash-Redact-Fields': 'header[x-vercel-protection-bypass]',
+        } : {}),
       },
       body: '',
       signal: AbortSignal.timeout(12000),

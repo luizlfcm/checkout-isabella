@@ -8,7 +8,8 @@ import handler, { executarEntregaWhatsApp } from '../api/processar-entrega.js';
 const nomes = ['KV_REST_API_URL', 'KV_REST_API_TOKEN', 'QSTASH_TOKEN',
   'QSTASH_CURRENT_SIGNING_KEY', 'QSTASH_NEXT_SIGNING_KEY',
   'CHECKOUT_URL', 'RECEITAS_DOWNLOAD_SECRET',
-  'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE'];
+  'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE',
+  'VERCEL_ENV', 'VERCEL_AUTOMATION_BYPASS_SECRET'];
 const salvar = () => Object.fromEntries(nomes.map((k) => [k, process.env[k]]));
 function restaurar(env) {
   for (const [k, v] of Object.entries(env)) {
@@ -63,6 +64,8 @@ test('agendamento QStash é persistido no Redis e não publica duplicado em webh
       QSTASH_TOKEN: 'token-qstash',
       QSTASH_CURRENT_SIGNING_KEY: 'chave-atual-para-testes',
       QSTASH_NEXT_SIGNING_KEY: 'chave-proxima-para-testes',
+      VERCEL_ENV: 'preview',
+      VERCEL_AUTOMATION_BYPASS_SECRET: 'bypass-apenas-homologacao',
     });
     globalThis.fetch = async (url, opt) => {
       if (url === 'https://redis.teste') {
@@ -93,7 +96,23 @@ test('agendamento QStash é persistido no Redis e não publica duplicado em webh
     assert.equal(publicados[0].headers['Upstash-Timeout'], '295s');
     assert.equal(publicados[0].headers['Upstash-Retries'], '8');
     assert.equal(publicados[0].headers['Upstash-Delay'], '3s');
+    assert.equal(publicados[0].headers['Upstash-Forward-x-vercel-protection-bypass'], 'bypass-apenas-homologacao');
+    assert.equal(publicados[0].headers['Upstash-Redact-Fields'], 'header[x-vercel-protection-bypass]');
     assert.equal(redis.get('chk_wa_fila:' + pedido), 'msg-test');
+
+    // Não publicar fila inacessível caso o Preview perca a chave de bypass.
+    redis.delete('chk_wa_fila:' + pedido);
+    delete process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+    await assert.rejects(enfileirarWhatsApp(pedido), /Bypass da Vercel ausente no Preview/);
+    assert.equal(publicados.length, 1);
+
+    // A mesma função não deve transmitir bypass em Production.
+    process.env.VERCEL_ENV = 'production';
+    const c = await enfileirarWhatsApp(pedido);
+    assert.equal(c.enfileirado, true);
+    assert.equal(publicados.length, 2);
+    assert.equal(publicados[1].headers['Upstash-Forward-x-vercel-protection-bypass'], undefined);
+    assert.equal(publicados[1].headers['Upstash-Redact-Fields'], undefined);
     redis.set('chk_wa:' + pedido, '1');
     assert.equal((await enfileirarWhatsApp(pedido)).concluido, true);
     assert.equal(publicados.length, 1);
