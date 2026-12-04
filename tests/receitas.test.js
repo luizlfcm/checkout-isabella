@@ -258,6 +258,18 @@ test('webhook com assinatura inválida é recusado por padrão', async () => {
   } finally { if (old == null) delete process.env.MP_WEBHOOK_STRICT; else process.env.MP_WEBHOOK_STRICT = old; }
 });
 
+test('os dois planos compartilham a copy de entrega imediata e a garantia destacada', () => {
+  const html = readFileSync(new URL('../receitas.html', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../receitas.css', import.meta.url), 'utf8');
+  assert.match(html, /imediatamente após a confirmação do pagamento/g);
+  assert.match(html, /WhatsApp e e-mail/g);
+  assert.match(html, /Garantia de 7 dias/g);
+  assert.match(html, /Pagamento único, sem mensalidades/g);
+  assert.match(html, /summary-guarantee/);
+  assert.match(css, /\.purchase-guarantee\{/);
+  assert.match(css, /\.summary-guarantee\{/);
+});
+
 test('rotas novas mantêm /firme e layout informa corretamente o recebedor do Pix', () => {
   const v = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
   assert.ok(v.rewrites.some((x) => x.source === '/firme'));
