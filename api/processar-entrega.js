@@ -30,9 +30,9 @@ export async function executarEntregaWhatsApp(id, { aguardar } = {}) {
     const opcoes = { acessoAtivo: (slug) => possuiArquivo(id, slug) };
     if (typeof aguardar === 'function') opcoes.aguardar = aguardar; // testes sem pausas reais
     const resultado = await enviarWhatsAppReceitas(reg, id, opcoes);
-    if (!resultado.enviado) return { ok: false, motivo: resultado.motivo || 'biblioteca pendente' };
+    if (!resultado.enviado) return { ok: false, motivo: resultado.motivo || 'documentos pendentes' };
     await cmd(['SET', 'chk_wa:' + id, '1', 'EX', PRAZO_CONCLUIDO]);
-    return { ok: true, motivo: 'link da biblioteca aceito pela Evolution' };
+    return { ok: true, motivo: 'documentos aceitos pela Evolution' };
   } finally {
     await cmd(['DEL', lockKey]).catch(() => {});
   }
@@ -57,7 +57,7 @@ export default async function handler(req, res) {
 
   try {
     const result = await executarEntregaWhatsApp(id);
-    console.log('fila: link da biblioteca', { pedido: id, ...result });
+    console.log('fila: envio de PDFs', { pedido: id, ...result });
     // Não devolver 2xx em falhas: QStash mantém a tarefa e tenta novamente.
     return res.status(result.ok ? 200 : 503).json(result);
   } catch (e) {
