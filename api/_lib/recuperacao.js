@@ -94,7 +94,7 @@ async function agendarRecuperacaoReceitas(reg, situacao, pedidoId = '') {
 }
 
 // Envia só o ID interno à QStash. A execução consulta pagamento e consentimento
-// antes de contatar o cliente; intervalo 90min evita disparar junto ao primeiro e-mail.
+// antes de contatar o cliente; 60 min após a tentativa de pagamento.
 async function agendarAvisoWhatsAppReceitas(pedidoId) {
   const token = String(process.env.QSTASH_TOKEN || '').trim();
   if (!token) throw new Error('QStash ausente');
@@ -105,7 +105,7 @@ async function agendarAvisoWhatsAppReceitas(pedidoId) {
       Authorization: 'Bearer ' + token,
       'Content-Type': 'text/plain',
       'Upstash-Method': 'POST',
-      'Upstash-Delay': '5400s',
+      'Upstash-Delay': '3600s',
       'Upstash-Retries': '4',
       'Upstash-Deduplication-Id': 'pulso-rec-' + pedidoId,
     },
