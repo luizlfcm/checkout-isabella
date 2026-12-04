@@ -9,7 +9,7 @@ import { gerarCupomReceitas, validarCupomReceitas, aplicarCupomReceitas, precoRe
 import { prepararRecuperacaoReceitas } from '../api/_lib/email.js';
 import { destinoRecuperacaoWhatsApp } from '../api/_lib/fila-whatsapp.js';
 import processarEntrega from '../api/processar-entrega.js';
-import { urlSemDadosDeCompra } from '../api/evento.js';
+import evento, { urlSemDadosDeCompra } from '../api/evento.js';
 import webhook from '../api/mp-webhook.js';
 
 const keep = (keys) => Object.fromEntries(keys.map((k) => [k, process.env[k]]));
@@ -38,6 +38,42 @@ test('pré-tráfego: não divulgar dados pessoais de links promocionais ao Pixel
   assert.match(js, /history\.replaceState/);
   assert.match(js, /sessionStorage\.setItem/);
   assert.match(js, /url: location\.origin \+ location\.pathname/);
+});
+
+test('privacidade: preferências publicitárias não bloqueiam pagamento nem entrega', () => {
+  const html = readFileSync(new URL('../receitas.html', import.meta.url), 'utf8');
+  const consentJs = readFileSync(new URL('../consentimento.js', import.meta.url), 'utf8');
+  const checkoutJs = readFileSync(new URL('../receitas.js', import.meta.url), 'utf8');
+  const pagarJs = readFileSync(new URL('../api/pagar.js', import.meta.url), 'utf8');
+  const pedidoJs = readFileSync(new URL('../api/_lib/pedido.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../consentimento.css', import.meta.url), 'utf8');
+  assert.match(html, /src="\/consentimento\.js"/);
+  assert.match(html, /Preferências de cookies/);
+  assert.match(html, /Autorizo a equipe Pulso a enviar/);
+  assert.match(consentJs, /data-privacy="nao"/);
+  assert.match(consentJs, /data-privacy="sim"/);
+  assert.match(consentJs, /Domain=\.isabellabianchi\.com\.br/);
+  assert.match(css, /max-width:600px/);
+  assert.match(checkoutJs, /!window\.PulsoConsent\?\.allowed\(\)/);
+  assert.match(checkoutJs, /metaConsentimento: window\.PulsoConsent\?\.allowed\(\) === true/);
+  assert.match(pagarJs, /const adsAllowed = !ehReceitas\(b\.produto\) \|\| b\.metaConsentimento === true/);
+  assert.match(pedidoJs, /!ehReceitas\(reg\.produto\) \|\| reg\.metaConsentimento === true/);
+  assert.match(html, /id="rec-wa-optin"/);
+  assert.doesNotMatch(html, /id="rec-wa-optin"[^>]*checked/);
+});
+
+test('privacidade: CAPI das receitas não envia evento sem autorização', async () => {
+  const old = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; throw new Error('não deveria consultar a Meta'); };
+  try {
+    let status = 0;
+    const res = { setHeader() {}, status(n) { status = n; return this; }, end() { return this; } };
+    const req = { method: 'POST', body: { produto: 'receitas_premium', evento: 'PageView', id: 'pageview123', metaConsentimento: false }, headers: {} };
+    await evento(req, res);
+    assert.equal(status, 204);
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = old; }
 });
 
 test('recuperação Pulso: cupom pessoal de 15% válido 72h e aplicado somente ao guia', () => {
