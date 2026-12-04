@@ -171,13 +171,13 @@ export function mensagemWhatsAppReceitas(reg, orderId) {
       : '✅ *Pagamento confirmado!*\nSeu *150 Almoços Fitness — ' + plano + '* está liberado.';
   const email = sandbox || teste
     ? '📧 *No e-mail de teste:* os links para todos os materiais da seleção ficam disponíveis por *24 horas*.'
-    : '📧 *No e-mail informado na compra:* estão os links pessoais para baixar *todos os materiais*, incluindo os extras adquiridos. Guarde esse e-mail para acessar novamente.';
+    : '📧 *No e-mail informado na compra:* você receberá, após a confirmação do pagamento, os links pessoais para baixar *todos os materiais*, incluindo os extras adquiridos. Guarde esse e-mail para acessar novamente.';
   return '💚 *PULSO | SAÚDE EM MOVIMENTO*\n\nOlá, ' + nome + '!\n\n' + abertura + '\n\n' +
     '📦 *Seu pedido inclui ' + quantidade + ' materiais digitais.*\n\n' +
     '📎 *Aqui no WhatsApp:* você receberá apenas o PDF do *guia principal — 150 Almoços Fitness* na próxima mensagem.\n\n' +
     email + '\n\n' +
     '*Como baixar os demais PDFs:*\n' +
-    '1️⃣ Abra o e-mail da Pulso no endereço usado na compra.\n' +
+    (sandbox || teste ? '1️⃣ Abra o e-mail de teste da Pulso.\n' : '1️⃣ Abra o e-mail da Pulso no endereço usado na compra.\n') +
     '2️⃣ Toque em *ABRIR E BAIXAR PDF* ao lado de cada conteúdo.\n' +
     '3️⃣ Se não encontrar o e-mail, confira Spam e Promoções.\n\n' +
     '💬 *Dúvidas ou e-mail não recebido?*\nsuporte@isabellabianchi.com.br\n\n' +
