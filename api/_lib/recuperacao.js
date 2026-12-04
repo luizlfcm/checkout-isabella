@@ -46,7 +46,8 @@ async function agendarRecuperacaoReceitas(reg, situacao, pedidoId = '') {
   if (!pedidoId || !['pix','cartao'].includes(situacao)) return;
   try {
     if (await cmd(['GET', chaveParar(reg.email)])) return;
-    if (await cmd(['GET', chaveCompradorReceitas(reg.produto, reg.email)])) return;
+    if (await cmd(['GET', chaveCompradorReceitas('receitas_essencial', reg.email)])) return;
+    if (await cmd(['GET', chaveCompradorReceitas('receitas_premium', reg.email)])) return;
     const key = chave(reg.produto, reg.email, reg.avulso);
     const trava = await cmd(['SET', key, JSON.stringify({ itens: [], pedidoId }), 'NX', 'EX', TTL]);
     if (!trava) return;
@@ -115,14 +116,26 @@ export async function cancelarRecuperacao(produto, email, avulso = '') {
     const { itens = [] } = JSON.parse(raw);
     const key = process.env.RESEND_API_KEY;
     let recuperada = false;
+    const pendentes = [];
     for (const it of itens) {
       if (it.quando <= Date.now()) { recuperada = true; continue; }
-      if (!key) continue;
-      await fetch(`https://api.resend.com/emails/${encodeURIComponent(it.id)}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${key}` } })
-        .then(async (r) => { if (!r.ok) console.error('recuperação: cancelar falhou', r.status, (await r.text().catch(() => '')).slice(0, 120)); })
-        .catch((e) => console.error('recuperação: cancelar erro', e?.message));
+      if (!key) { pendentes.push(it); continue; }
+      try {
+        const r = await fetch(`https://api.resend.com/emails/${encodeURIComponent(it.id)}/cancel`, {
+          method: 'POST', headers: { Authorization: `Bearer ${key}` },
+        });
+        if (!r.ok && r.status !== 404) {
+          console.error('recuperação: cancelar falhou', r.status);
+          pendentes.push(it);
+        }
+      } catch (e) {
+        console.error('recuperação: cancelar erro', e?.message);
+        pendentes.push(it);
+      }
     }
-    await cmd(['DEL', chave(produto, email, avulso)]);
-    return { recuperada };
+    const k = chave(produto, email, avulso);
+    if (pendentes.length) await cmd(['SET', k, JSON.stringify({ itens: pendentes }), 'EX', TTL]);
+    else await cmd(['DEL', k]);
+    return { recuperada, pendentes: pendentes.length };
   } catch (e) { console.error('recuperação: falha ao cancelar', e?.message); return { recuperada: false }; }
 }
