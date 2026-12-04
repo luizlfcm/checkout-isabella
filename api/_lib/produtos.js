@@ -62,20 +62,20 @@ const BUMPS_RECEITAS = [
   {
     id: 'airfryer_60', flag: 'receitas_airfryer_60', hotmartId: 9400003,
     preco: 7.90, nome: '+60 Receitas para Air Fryer',
-    desc: 'Mais ideias rápidas e práticas para fazer na air fryer, com pouco trabalho e preparo simples.',
-    imagem: '/img/receitas/airfryer-60.webp', cta: 'Adicionar receitas para Air Fryer',
+    desc: 'Ganhe tempo na cozinha: 60 receitas para variar almoço, jantar e lanches usando sua Air Fryer.',
+    imagem: '/img/receitas/airfryer-60.webp', cta: 'Quero receitas práticas na Air Fryer',
   },
   {
     id: 'sobremesas_60', flag: 'receitas_sobremesas_60', hotmartId: 9400004,
     preco: 8.90, nome: '+60 Sobremesas Fitness',
-    desc: 'Opções doces para variar o cardápio e aproveitar sobremesas caseiras.',
-    imagem: '/img/receitas/sobremesas-60.webp', cta: 'Adicionar sobremesas fitness',
+    desc: 'Vontade de doce? Tenha 60 sobremesas fitness para variar o cardápio sem abrir mão do sabor.',
+    imagem: '/img/receitas/sobremesas-60.webp', cta: 'Quero mais opções de sobremesa',
   },
   {
     id: 'fibermaxxing_30', flag: 'receitas_fibermaxxing_30', hotmartId: 9400006,
     preco: 14.90, nome: 'Fibermaxxing — Seu Plano de 30 Dias',
-    desc: 'Mais fibras em 30 dias, com cardápios e checklists. Hábitos que podem ajudar no emagrecimento.',
-    imagem: '/img/receitas/fibermaxxing-cover.webp', cta: 'Adicionar Fibermaxxing de 30 dias',
+    desc: 'Inclua mais fibras sem complicação: 30 dias de cardápios e checklists para organizar sua alimentação.',
+    imagem: '/img/receitas/fibermaxxing-cover.webp', cta: 'Quero meu plano de 30 dias',
   },
 ].filter(ativo);
 
