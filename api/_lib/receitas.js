@@ -157,39 +157,45 @@ export function assinarUrlR2(slug, agora = new Date(), validadeSegundos = 600) {
   return `https://${host}${path}?${query}&X-Amz-Signature=${signed}`;
 }
 
+export function urlBiblioteca(id) {
+  const base = String(process.env.CHECKOUT_URL || '').replace(/\/$/, '');
+  const token = tokenArquivo(id, 'receitas150');
+  return base.startsWith('https://') && token
+    ? base + '/materiais.html?t=' + encodeURIComponent(token)
+    : '';
+}
+
 export function mensagemWhatsAppReceitas(reg, orderId) {
   if (!ehReceitas(reg.produto) || !orderId) return '';
   const quantidade = arquivosDaCompra(reg.produto, reg.bumps).length;
-  const nome = String(reg.nome || '').trim().split(/\s+/)[0].replace(/[\r\n*~_]/g, '').slice(0, 35) || 'tudo bem';
-  const plano = reg.produto === 'receitas_premium' ? 'Premium' : 'Essencial';
-  const teste = reg.testeEntrega === true;
-  const sandbox = reg.testeHomologacao === true;
-  const abertura = sandbox
-    ? '🧪 *HOMOLOGAÇÃO SANDBOX — SEM VENDA REAL*\nO pagamento foi simulado. Nenhum valor real foi cobrado.'
+  const nome = String(reg.nome || '').trim().split(/\s+/)[0]
+    .replace(/[\r\n*~_]/g, '').slice(0, 35) || 'tudo bem';
+  const pasta = urlBiblioteca(orderId);
+  if (!pasta) return '';
+  const teste = reg.testeEntrega === true || reg.testeHomologacao === true;
+  const abertura = reg.testeHomologacao === true
+    ? '*HOMOLOGAÇÃO SANDBOX* — nenhuma cobrança real foi realizada.'
     : teste
-      ? '🧪 *TESTE DE ENTREGA*\nNenhuma compra ou cobrança foi realizada.'
-      : '✅ *Pagamento confirmado!*\nSeu *150 Almoços Fitness — ' + plano + '* está liberado.';
-  const email = sandbox || teste
-    ? '📧 *No e-mail de teste:* os links para todos os materiais da seleção ficam disponíveis por *24 horas*.'
-    : '📧 *No e-mail informado na compra:* você receberá, após a confirmação do pagamento, os links pessoais para baixar *todos os materiais*, incluindo os extras adquiridos. Guarde esse e-mail para acessar novamente.';
-  return '💚 *PULSO | SAÚDE EM MOVIMENTO*\n\nOlá, ' + nome + '!\n\n' + abertura + '\n\n' +
-    '📦 *Seu pedido inclui ' + quantidade + ' materiais digitais.*\n\n' +
-    '📎 *Aqui no WhatsApp:* você receberá apenas o PDF do *guia principal — 150 Almoços Fitness* na próxima mensagem.\n\n' +
-    email + '\n\n' +
-    '*Como baixar os demais PDFs:*\n' +
-    (sandbox || teste ? '1️⃣ Abra o e-mail de teste da Pulso.\n' : '1️⃣ Abra o e-mail da Pulso no endereço usado na compra.\n') +
-    '2️⃣ Toque em *ABRIR E BAIXAR PDF* ao lado de cada conteúdo.\n' +
-    '3️⃣ Se não encontrar o e-mail, confira Spam e Promoções.\n\n' +
-    '💬 *Dúvidas ou e-mail não recebido?*\nsuporte@isabellabianchi.com.br\n\n' +
-    '*Pulso Saúde em Movimento*\n_Isabella Bianchi · Nutricionista_\n_Luiz Miranda · Treinador Esportivo_\n📲 @pulsosaudeemmovimento';
+      ? '*TESTE DE ENTREGA* — nenhuma compra ou cobrança foi realizada.'
+      : '*Seu pagamento foi confirmado e seus materiais estão liberados!*';
+  return '💚 *PULSO | SAÚDE EM MOVIMENTO*\n\n' +
+    'Olá, ' + nome + '! ' + abertura + '\n\n' +
+    '📚 *Sua biblioteca digital está pronta!*\n\n' +
+    'Todos os *' + quantidade + ' materiais da sua compra*, incluindo os bônus e extras escolhidos, estão organizados em uma única página, numerados de 01 a ' +
+    String(quantidade).padStart(2, '0') + '.\n\n' +
+    '📂 *ACESSE SEUS MATERIAIS:*\n' + pasta + '\n\n' +
+    '*Como usar:*\n' +
+    '1️⃣ Toque no link acima.\n' +
+    '2️⃣ Escolha o material pelo nome e número.\n' +
+    '3️⃣ Toque em *Abrir PDF* para ler ou salvar no celular.\n\n' +
+    '📧 Também enviamos um e-mail da Pulso com os links dos materiais. Confira Spam e Promoções se necessário.\n\n' +
+    '🔒 O link é pessoal. Guarde esta mensagem e não compartilhe com outras pessoas.\n\n' +
+    '💬 Suporte: suporte@isabellabianchi.com.br\n' +
+    '*Pulso Saúde em Movimento* · Isabella Bianchi e Luiz Miranda 💚';
 }
 const chaveWhatsApp = (id, parte) => `chk_wa_receitas:${id}:${parte}`;
 const prazoRegistro = String(60 * 60 * 24 * 90);
-// Apenas mensagem inicial + guia principal por WhatsApp, com pausa de 12 s.
-// A coleção completa (inclusive extras) é entregue por links individuais no e-mail.
-// A pausa não elimina riscos de spam nem substitui consentimento do destinatário.
-const intervaloEntreMensagensMs = 12000;
-const aguardarEnvio = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// A pasta digital usa um único link; não há fila de anexos no WhatsApp.
 
 // A Evolution deve receber o PDF real, não uma página HTML de proteção
 // do Vercel Preview nem um redirecionamento intermediário.
@@ -223,7 +229,7 @@ async function postarEvolution(host, instance, key, rota, corpo) {
   return r.ok;
 }
 
-export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardarEnvio, acessoAtivo } = {}) {
+export async function enviarWhatsAppReceitas(reg, orderId, { acessoAtivo } = {}) {
   const host = String(process.env.EVOLUTION_API_URL || '').replace(/\/$/, '');
   const instance = String(process.env.EVOLUTION_INSTANCE || '');
   const key = process.env.EVOLUTION_API_KEY;
@@ -231,66 +237,22 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
   if (!host.startsWith('https://') || !instance || !key || !/^55\d{10,11}$/.test(num)) {
     return { enviado: false, motivo: 'Evolution ou número não configurado' };
   }
-  const texto = mensagemWhatsAppReceitas(reg, orderId);
-  if (!texto) return { enviado: false, motivo: 'mensagem de entrega indisponível' };
-
-  const arquivos = arquivosDaCompra(reg.produto, reg.bumps);
-  const principal = arquivos.find(item => item.slug === 'receitas150');
-  const nomeArquivo = chaveObjetoR2('receitas150').split('/').pop();
-  if (!principal || !/\.pdf$/i.test(nomeArquivo)) {
-    return { enviado: false, motivo: 'guia principal não configurado' };
+  const mensagem = mensagemWhatsAppReceitas(reg, orderId);
+  if (!mensagem) return { enviado: false, motivo: 'biblioteca não configurada' };
+  // Revogação de acesso é respeitada inclusive em reprocessamentos da fila.
+  if (acessoAtivo && !(await acessoAtivo('receitas150'))) {
+    return { enviado: false, motivo: 'acesso revogado durante a entrega' };
   }
-
+  const keyWhatsApp = chaveWhatsApp(orderId, 'biblioteca');
   try {
-    let mensagensTentadas = 0;
-    async function enviarComIntervalo(rota, corpo) {
-      if (mensagensTentadas > 0) await aguardar(intervaloEntreMensagensMs);
-      mensagensTentadas++;
-      return postarEvolution(host, instance, key, rota, corpo);
-    }
-
-    // QStash pode repetir após falha, sem reenviar mensagens aceitas.
-    const introKey = chaveWhatsApp(orderId, 'intro');
-    if (!(await cmd(['GET', introKey]))) {
-      if (!(await enviarComIntervalo('sendText', { number: num, text: texto }))) {
-        return { enviado: false, motivo: 'WhatsApp não aceitou mensagem inicial' };
-      }
-      await cmd(['SET', introKey, '1', 'EX', prazoRegistro]);
-    }
-
-    const arquivoKey = chaveWhatsApp(orderId, principal.slug);
-    if (!(await cmd(['GET', arquivoKey]))) {
-      if (acessoAtivo && !(await acessoAtivo(principal.slug))) {
-        return { enviado: false, motivo: 'acesso revogado durante a entrega' };
-      }
-      try {
-        // PDF vem direto do R2, verificado por assinatura %PDF-, sem login Vercel.
-        const urlPdf = await urlPdfVerificadaR2(principal.slug);
-        const aceito = await enviarComIntervalo('sendMedia', {
-          number: num,
-          mediatype: 'document',
-          mimetype: 'application/pdf',
-          media: urlPdf,
-          fileName: nomeArquivo,
-          caption: '📘 Guia principal · 150 Almoços Fitness\n📧 Os demais materiais e extras estão no e-mail da Pulso.',
-        });
-        if (!aceito) throw new Error('Evolution não aceitou o guia principal');
-        await cmd(['SET', arquivoKey, '1', 'EX', prazoRegistro]);
-      } catch (e) {
-        console.error('Evolution: guia principal pendente', { orderId, motivo: e?.message });
-        const fallbackKey = chaveWhatsApp(orderId, 'fallback');
-        if (!(await cmd(['GET', fallbackKey]))) {
-          const aviso = 'Não conseguimos anexar seu guia principal neste momento.\n\n📧 *Seus materiais estão disponíveis no e-mail da Pulso*, incluindo o guia principal e os extras adquiridos. Confira também Spam e Promoções.\n\n💬 Suporte: suporte@isabellabianchi.com.br';
-          if (await enviarComIntervalo('sendText', { number: num, text: aviso })) {
-            await cmd(['SET', fallbackKey, '1', 'EX', prazoRegistro]);
-          }
-        }
-        return { enviado: false, motivo: 'guia principal aguardando reenvio' };
-      }
-    }
-    return { enviado: true, guiaPrincipal: true, totalMateriaisEmail: arquivos.length };
+    if (await cmd(['GET', keyWhatsApp])) return { enviado: true, existente: true };
+    // Uma mensagem clara com um link pessoal, sem disparos em sequência.
+    const aceito = await postarEvolution(host, instance, key, 'sendText', { number: num, text: mensagem });
+    if (!aceito) return { enviado: false, motivo: 'Evolution não aceitou link da biblioteca' };
+    await cmd(['SET', keyWhatsApp, '1', 'EX', prazoRegistro]);
+    return { enviado: true, biblioteca: true, totalMateriais: arquivosDaCompra(reg.produto, reg.bumps).length };
   } catch (e) {
-    console.error('Evolution: entrega interrompida', { orderId, motivo: e?.message });
-    return { enviado: false, motivo: 'falha temporária no envio' };
+    console.error('Evolution: biblioteca pendente', { orderId, motivo: e?.message });
+    return { enviado: false, motivo: 'falha temporária no envio da biblioteca' };
   }
 }
