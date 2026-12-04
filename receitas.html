@@ -84,7 +84,7 @@
           <div class="section-header"><h2 id="payment-title">Escolha como pagar</h2><p>Transação processada pelo Mercado Pago, sem sair desta página.</p></div>
           <div class="payment-options" role="group" aria-label="Forma de pagamento">
             <button type="button" id="method-pix" class="payment-option selected" aria-pressed="true"><span class="method-icon">◇</span><span><strong>Pix</strong><small>Pagamento à vista</small></span><span class="radio-dot"></span></button>
-            <button type="button" id="method-card" class="payment-option" aria-pressed="false"><span class="method-icon">▤</span><span><strong>Cartão de crédito</strong><small>Pagamento pela internet</small></span><span class="radio-dot"></span></button>
+            <button type="button" id="method-card" class="payment-option" aria-pressed="false"><span class="method-icon">▤</span><span><strong>Cartão de crédito</strong><small>Até 12x, com juros quando aplicáveis</small></span><span class="radio-dot"></span></button>
           </div>
 
           <div id="pix-explanation" class="method-info">✓ Pix rápido, com QR Code e Copia e Cola. Você receberá os materiais após a confirmação do pagamento.</div>
@@ -98,7 +98,7 @@
             </div>
             <label class="field-label" for="card-name">Nome impresso no cartão<input id="card-name" type="text" autocomplete="cc-name" placeholder="NOME SOBRENOME"></label>
             <label class="field-label" for="card-cpf">CPF do titular<input id="card-cpf" type="tel" inputmode="numeric" maxlength="14" placeholder="000.000.000-00"></label>
-            <label class="field-label" for="card-installments">Parcelamento<select id="card-installments"><option value="1">1x, à vista</option></select><span class="field-help" id="installment-note">O Mercado Pago informa as opções disponíveis após preencher o cartão.</span></label>
+            <label class="field-label" for="card-installments">Escolha as parcelas<select id="card-installments" disabled><option value="">Digite o número do cartão para consultar</option></select><span class="field-help" id="installment-note" aria-live="polite">Parcelas e juros calculados pelo Mercado Pago para o seu cartão e o valor da compra.</span></label>
           </div>
         </section>
 
@@ -110,7 +110,8 @@
         <section class="summary-card" aria-labelledby="summary-title">
           <div class="summary-title"><h2 id="summary-title">Resumo do pedido</h2><span class="secure-mini">Pagamento único</span></div>
           <div id="summary-lines" class="summary-lines"></div>
-          <div class="summary-total"><span>Total a pagar</span><strong id="summary-total">R$ 19,99</strong></div>
+          <div class="summary-total"><span id="summary-total-label">Total a pagar</span><strong id="summary-total">R$ 19,99</strong></div>
+          <p id="summary-installments" class="summary-installments" aria-live="polite" hidden></p>
           <ul class="summary-benefits">
             <li>✓ Envio imediato após aprovação: <strong>WhatsApp e e-mail</strong></li>
             <li>✓ Acesso vitalício aos PDFs</li>
