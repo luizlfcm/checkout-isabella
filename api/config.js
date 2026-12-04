@@ -1,5 +1,5 @@
 // Dados públicos que o navegador precisa (Public Key NÃO é segredo).
-import { PRODUTOS, precoItem, precoTeste, metaPixelId } from './_lib/produtos.js';
+import { PRODUTOS, precoItem, precoTeste, metaPixelId, precoReceitasHomologacao } from './_lib/produtos.js';
 import { ehReceitas, entregaPronta } from './_lib/receitas.js';
 
 export default async function handler(req, res) {
@@ -30,12 +30,12 @@ export default async function handler(req, res) {
   const bumps = p.bumps
     .filter((b) => b.grupo !== 'b2' || b.quando === b2)
     .filter((b) => !ehReceitas(id) || process.env.RECEITAS_ATIVAS !== '1' || entregaPronta(id, [b.id]))
-    .map((b) => ({ id: b.id, nome: b.nome, preco: precoItem(b.preco), de: b.de || 0, imagem: b.imagem, desc: b.desc, cta: b.cta }));
+    .map((b) => ({ id: b.id, nome: b.nome, preco: precoReceitasHomologacao(id, b.preco, true), de: b.de || 0, imagem: b.imagem, desc: b.desc, cta: b.cta }));
   res.status(200).json({
     ...comum,
     exclusivas: process.env.CHECKOUT_EXCLUSIVAS === '1',
     pixelId: metaPixelId(id),
     clarityId: process.env[`CLARITY_ID_${id.toUpperCase()}`] || p.clarityId || '',
-    produto: { id, nome: p.titulo || p.nome, preco: precoItem(p.preco), precoSaida: 0, imagemSaida: '', appUrl: p.appUrl, imagem: p.imagem || '', inclui: p.inclui || [], depoimentos: [], bumps },
+    produto: { id, nome: p.titulo || p.nome, preco: precoReceitasHomologacao(id, p.preco), precoSaida: 0, imagemSaida: '', appUrl: p.appUrl, imagem: p.imagem || '', inclui: p.inclui || [], depoimentos: [], bumps },
   });
 }
