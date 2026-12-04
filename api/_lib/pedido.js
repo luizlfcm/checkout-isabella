@@ -150,13 +150,21 @@ export async function processarPedido(orderId) {
     // Links avulsos (compra de dentro do app, de quem já é aluno) não vão para a API de Conversões da Meta, para não distorcer a otimização dos anúncios (CAPI_AVULSOS=1 liga).
     if (primeira && (!reg.avulso || process.env.CAPI_AVULSOS === '1')) await capiPurchase(reg, orderId);
     // Recuperação de vendas: cancela lembretes pendentes e registra se esta venda foi recuperada.
-    if (primeira) {
-      if (ehReceitas(reg.produto)) {
-        // Impede recuperação tardia, novas sequências e reuso do cupom após compra.
-        await cmd(['SET', chaveCompradorReceitas(reg.produto, reg.email), '1', 'EX', String(60 * 60 * 24 * 90)]);
+    if (ehReceitas(reg.produto)) {
+      // Comprou qualquer plano de receitas: cessar recuperação de ambos.
+      for (const sku of ['receitas_essencial', 'receitas_premium']) {
+        await cmd(['SET', chaveCompradorReceitas(sku, reg.email), '1', 'EX', String(60 * 60 * 24 * 90)]);
       }
+      const rec1 = await cancelarRecuperacao('receitas_essencial', reg.email);
+      const rec2 = await cancelarRecuperacao('receitas_premium', reg.email);
+      if (primeira && (rec1.recuperada || rec2.recuperada)) {
+        await cmd(['SET', `chk_recup:${orderId}`, '1', 'EX', String(60 * 60 * 24 * 90)]).catch(() => {});
+      }
+    } else {
       const rc = await cancelarRecuperacao(reg.produto, reg.email, reg.avulso);
-      if (rc.recuperada) await cmd(['SET', `chk_recup:${orderId}`, '1', 'EX', String(60 * 60 * 24 * 90)]).catch(() => {});
+      if (primeira && rc.recuperada) {
+        await cmd(['SET', `chk_recup:${orderId}`, '1', 'EX', String(60 * 60 * 24 * 90)]).catch(() => {});
+      }
     }
     // E-mail de entrega: uma única vez por pedido; se falhar, libera a trava para tentar de novo.
     const mailTrava = await cmd(['SET', `chk_mail:${orderId}`, '1', 'NX', 'EX', String(60 * 60 * 24 * 90)]);
