@@ -45,7 +45,7 @@ export function precoRecuperado(precoNormal) {
 }
 
 export function aplicarCupomReceitas(calculo) {
-  if (!calculo?.itens?.length || !receitas.has(calculo.produto?.id)) return calculo;
+  if (!calculo?.itens?.length || !receitas.has(calculo.produto?.flag)) return calculo;
   const normal = Math.round(calculo.itens[0].valor * 100);
   const novo = Math.round(normal * (100 - PERCENTUAL_RECUPERACAO) / 100);
   const centavos = calculo.centavos - (normal - novo);
