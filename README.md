@@ -35,11 +35,12 @@ entrega dos PDFs no WhatsApp numa fila durável QStash**. A confirmação do Mer
 Pago não aguarda a Evolution transmitir até 12 PDFs. O worker autenticado
 `/api/processar-entrega` envia os documentos separadamente, com nome e ordem,
 e retorna falha para que o QStash tente novamente sem repetir anexos já aceitos.
-Entre documentos consecutivos há uma pausa fixa de 1,5 segundo para reduzir
+Entre documentos consecutivos há uma pausa fixa de 7 segundos para reduzir
 rajadas de anexos. Não há simulação de atividade humana nem garantia contra
 bloqueios; a entrega permanece transacional e depende do consentimento do cliente.
-Cada documento vem do bucket **privado** no R2, por um link de download autenticado
-que emite URL S3 temporária de 10 minutos. Se a Evolution recusar um anexo, o
+Cada documento é enviado pela Evolution diretamente do bucket **privado** R2,
+mediante URL S3 assinada com duração de 10 minutos, gerada e verificada no
+instante de cada anexo (sem passar pela proteção da Vercel). Se a Evolution recusar um anexo, o
 comprador recebe um link de contingência no WhatsApp e a próxima verificação do
 pedido tenta apenas os anexos pendentes, preservando os já aceitos.
 Em caso de reembolso, o acesso é revogado. Acesso não depende do app FIRME.
@@ -83,7 +84,7 @@ Verificações locais: `npm test` e `npm run check` (sem chamar Mercado Pago rea
 
 Para validar as integrações reais antes de abrir a oferta, há uma página administrativa
 em `/testar-entrega.html`, protegida por chave e **desabilitada por padrão**.
-Configure **somente em Production** as variáveis abaixo no Vercel:
+Configure **somente no Preview de homologação** as variáveis abaixo no Vercel:
 
 - `TESTE_ENTREGA_ATIVO=1` (temporariamente; vendas continuam com `RECEITAS_ATIVAS=0`);
 - `TESTE_ENTREGA_SECRET`: segredo aleatório forte de pelo menos 32 caracteres, **diferente** de todas as demais chaves;
@@ -103,12 +104,13 @@ confirmação explícita antes do envio para os dois destinatários do Vercel.
 O formulário não envia preços, não permite destinatários arbitrários e não
 interage com o Mercado Pago.
 Ambos contêm a indicação explícita *TESTE — sem compra/cobrança*. Um direito de
-acesso de teste expira em 48 horas; há limite global de um envio a cada hora,
-independentemente da seleção. Alterar o plano ou extras desabilita o envio até
-uma nova verificação, evitando disparos acidentais.
+acesso de teste expira em 48 horas. A trava de um envio por hora foi removida
+apenas do Preview para permitir retestes após correções; a senha, os destinos
+privados e a confirmação antes do envio continuam obrigatórios. Alterar o plano
+ou extras exige nova verificação.
 
 A API confirmar aceitação não garante que o WhatsApp entregou ou que o e-mail
-caiu na caixa principal: **abra os 3 PDFs no aparelho** e os links do e-mail.
+caiu na caixa principal: **abra todos os PDFs enviados no aparelho** e os links individuais do e-mail.
 Depois do teste, defina `TESTE_ENTREGA_ATIVO=0` e faça novo deploy.
 **A página de teste ainda envia diretamente pela Evolution** para comprovar
 os anexos, sem simular uma compra. O próximo passo é validar a **fila QStash
