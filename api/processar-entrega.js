@@ -60,7 +60,8 @@ export async function executarLembreteWhatsAppReceitas(id) {
   if (statusSimples(pagamento.data) !== 'pendente') return { ok: true, motivo: 'pedido não pendente' };
   const num = String(reg.whatsapp || '').replace(/\D/g, '');
   if (!/^55\d{10,11}$/.test(num)) return { ok: true, motivo: 'número inválido' };
-  const chaveEnvio = 'chk_rec_wa_unico:' + String(reg.email).trim().toLowerCase();
+  // Mesmo telefone não recebe um segundo lembrete mesmo com e-mails/planos distintos.
+  const chaveEnvio = 'chk_rec_wa_unico:' + num;
   const lock = await cmd(['SET', chaveEnvio, '1', 'NX', 'EX', String(60 * 60 * 24 * 30)]);
   if (lock !== 'OK') return { ok: true, motivo: 'já foi enviado outro lembrete' };
   try {
