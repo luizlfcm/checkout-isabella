@@ -6,6 +6,7 @@ import { cmd } from './redis.js';
 import { enviarRecuperacao, enviarRecuperacaoReceitas } from './email.js';
 import { gerarCupomReceitas, chaveCompradorReceitas } from './desconto-recuperacao.js';
 import { ehReceitas } from './receitas.js';
+import { destinoRecuperacaoWhatsApp } from './fila-whatsapp.js';
 
 const MIN = 60 * 1000;
 const ligada = () => process.env.RECUPERACAO !== '0';
@@ -74,8 +75,35 @@ async function agendarRecuperacaoReceitas(reg, situacao, pedidoId = '') {
       return;
     }
     await cmd(['SET', key, JSON.stringify({ itens, pedidoId }), 'EX', TTL]);
+    // Um WhatsApp por comprador, apenas com autorização opcional registrada no checkout.
+    if (reg.whatsappRecuperacaoAutorizado === true && process.env.RECUPERACAO_WHATSAPP_RECEITAS === '1') {
+      await agendarAvisoWhatsAppReceitas(pedidoId).catch((erro) =>
+        console.error('recuperação Pulso: falha ao agendar WhatsApp', erro?.message));
+    }
     console.log('recuperação Pulso: agendada', { produto: reg.produto, pedidoId, emails: itens.map((i) => i.tipo) });
   } catch (e) { console.error('recuperação Pulso: falha', e?.message); }
+}
+
+// Envia só o ID interno à QStash. A execução consulta pagamento e consentimento
+// antes de contatar o cliente; intervalo 90min evita disparar junto ao primeiro e-mail.
+async function agendarAvisoWhatsAppReceitas(pedidoId) {
+  const token = String(process.env.QSTASH_TOKEN || '').trim();
+  if (!token) throw new Error('QStash ausente');
+  const destino = destinoRecuperacaoWhatsApp(pedidoId);
+  const r = await fetch('https://qstash.upstash.io/v2/publish/' + destino, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'text/plain',
+      'Upstash-Method': 'POST',
+      'Upstash-Delay': '5400s',
+      'Upstash-Retries': '4',
+      'Upstash-Deduplication-Id': 'pulso-rec-' + pedidoId,
+    },
+    body: '',
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!r.ok) throw new Error('Agendamento QStash HTTP ' + r.status);
 }
 
 // Chamada na primeira confirmação de pagamento: cancela o que ainda não saiu e diz se a venda foi "recuperada"
