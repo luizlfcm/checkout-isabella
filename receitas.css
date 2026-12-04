@@ -67,6 +67,8 @@ a{color:var(--green2)}
 .rec-wa-optin{display:flex;align-items:flex-start;gap:9px;font-size:12px;line-height:1.5;color:#526475;cursor:pointer}
 .rec-wa-optin input{flex:none;width:17px;height:17px;margin-top:1px;accent-color:#168B52}
 .rec-wa-optin strong{color:#244337}
+.recovery-discount{margin-top:7px;font-size:12px;font-weight:750;color:#0f7a4a}
+.recovery-expired{margin-top:7px;font-size:12px;font-weight:700;color:#936218}
 .field-label{display:block;color:#253a49;font-size:14px;font-weight:800}
 .field-label input,.field-label select,.field-label textarea{display:block;margin-top:7px;width:100%;border:1.5px solid #ccd7dd;border-radius:12px;padding:0 13px;height:50px;color:#1f3347;background:#fff;font-size:16px;font-weight:500;transition:border-color .15s,box-shadow .15s}
 .field-label input::placeholder{color:#9aa5b1}
