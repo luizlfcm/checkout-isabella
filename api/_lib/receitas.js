@@ -52,7 +52,9 @@ const CONFIG_ENV = [
 
 // Não cobrar enquanto não for possível enviar ambos os canais e cada PDF vendido.
 export function entregaPronta(produto, bumps = []) {
-  if (process.env.RECEITAS_ATIVAS !== '1' || !ehReceitas(produto)) return false;
+  const compraControlada = process.env.VERCEL_ENV === 'production' &&
+    process.env.HOMOLOGACAO_COMPRA_REAL === '1' && produto === 'receitas_premium';
+  if ((!compraControlada && process.env.RECEITAS_ATIVAS !== '1') || !ehReceitas(produto)) return false;
   if (!CONFIG_ENV.every((k) => !!String(process.env[k] || '').trim())) return false;
   if (String(process.env.RECEITAS_DOWNLOAD_SECRET).length < 32) return false;
   // Impede cobrar quando um endpoint ou nome de bucket obviamente não pode funcionar.
@@ -178,7 +180,7 @@ const chaveWhatsApp = (id, parte) => `chk_wa_receitas:${id}:${parte}`;
 const prazoRegistro = String(60 * 60 * 24 * 90);
 // Evita disparar vários anexos consecutivos sem intervalo. Pausa limitada para
 // não alongar demais a execução de pagamentos/webhooks na Vercel.
-const intervaloEntrePdfsMs = 1500;
+const intervaloEntrePdfsMs = 7000;
 const aguardarEnvio = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function postarEvolution(host, instance, key, rota, corpo) {
@@ -204,7 +206,10 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
 
   const arquivos = arquivosDaCompra(reg.produto, reg.bumps);
   const documentos = arquivos.map((item, i) => ({
-    ...item, ordem: i + 1, url: urlDocumentoWhatsApp(orderId, item.slug),
+    ...item, ordem: i + 1,
+    // Na compra real controlada a Evolution baixa diretamente do R2, sem Vercel.
+    url: process.env.VERCEL_ENV === 'production' && process.env.HOMOLOGACAO_COMPRA_REAL === '1'
+      ? assinarUrlR2(item.slug) : urlDocumentoWhatsApp(orderId, item.slug),
     nomeArquivo: chaveObjetoR2(item.slug).split('/').pop(),
   }));
   if (documentos.some((a) => !a.url)) return { enviado: false, motivo: 'documentos privados não configurados' };
