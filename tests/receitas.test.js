@@ -9,10 +9,36 @@ import { gerarCupomReceitas, validarCupomReceitas, aplicarCupomReceitas, precoRe
 import { prepararRecuperacaoReceitas } from '../api/_lib/email.js';
 import { destinoRecuperacaoWhatsApp } from '../api/_lib/fila-whatsapp.js';
 import processarEntrega from '../api/processar-entrega.js';
+import { urlSemDadosDeCompra } from '../api/evento.js';
 import webhook from '../api/mp-webhook.js';
 
 const keep = (keys) => Object.fromEntries(keys.map((k) => [k, process.env[k]]));
 const restore = (old) => Object.entries(old).forEach(([k, v]) => (v == null ? delete process.env[k] : process.env[k] = v));
+
+test('pré-tráfego: consentimento exato, um único WhatsApp após 60min', () => {
+  const html = readFileSync(new URL('../receitas.html', import.meta.url), 'utf8');
+  const script = readFileSync(new URL('../api/_lib/recuperacao.js', import.meta.url), 'utf8');
+  assert.match(html, /Autorizo a equipe Pulso a enviar/);
+  assert.match(html, /um único lembrete pelo WhatsApp/);
+  assert.match(html, /caso meu pagamento não seja concluído/);
+  assert.match(html, /Sem spam ou mensagens promocionais/);
+  assert.match(html, /id="rec-wa-optin"/);
+  assert.doesNotMatch(html, /id="rec-wa-optin"[^>]*checked/);
+  assert.match(script, /'Upstash-Delay': '3600s'/);
+  assert.match(script, /30 \* MIN/);
+  assert.match(script, /6 \* 60 \* MIN/);
+  assert.match(script, /24 \* 60 \* MIN/);
+});
+
+test('pré-tráfego: não divulgar dados pessoais de links promocionais ao Pixel/CAPI', () => {
+  const u = urlSemDadosDeCompra('https://pagamento.isabellabianchi.com.br/receitas/premium?email=ana%40exemplo.com&cupom=TOKENDETESTE&utm_campaign=rec24h');
+  assert.equal(u, 'https://pagamento.isabellabianchi.com.br/receitas/premium');
+  assert.equal(urlSemDadosDeCompra('javascript:alert(1)'), undefined);
+  const js = readFileSync(new URL('../receitas.js', import.meta.url), 'utf8');
+  assert.match(js, /history\.replaceState/);
+  assert.match(js, /sessionStorage\.setItem/);
+  assert.match(js, /url: location\.origin \+ location\.pathname/);
+});
 
 test('recuperação Pulso: cupom pessoal de 15% válido 72h e aplicado somente ao guia', () => {
   const old = keep(['RECUPERACAO_DESCONTO_SECRET', 'MP_WEBHOOK_SECRET']);
