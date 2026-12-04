@@ -192,7 +192,10 @@
         if (!bin) return;
         try {
           const res = await mp.getPaymentMethods({ bin });
-          if (bin === next) paymentMethodId = res?.results?.[0]?.id || '';
+          if (bin !== next) return;
+          // Selecionar explicitamente cartão de crédito, evitando a opção de débito para o mesmo BIN.
+          paymentMethodId = (res?.results || []).find((m) => m.payment_type_id === 'credit_card')?.id || '';
+          if (!paymentMethodId) throw new Error('BIN não habilitado para crédito');
           await loadInstallments();
         } catch { paymentError('Não conseguimos identificar a bandeira. Confira o cartão.'); }
       });
