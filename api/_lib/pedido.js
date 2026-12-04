@@ -162,8 +162,8 @@ export async function processarPedido(orderId) {
       } catch (e) { console.error('email entrega', e); await cmd(['DEL', `chk_mail:${orderId}`]).catch(() => {}); }
     }
     if (ehReceitas(reg.produto)) {
-      // A aprovação não espera a Evolution enviar até 12 PDFs. O QStash
-      // persiste a tarefa, enquanto a entrega idempotente roda em outra função.
+      // O e-mail contém todos os PDFs e extras. QStash envia apenas o guia
+      // principal pelo WhatsApp, sem bloquear o webhook durante a entrega.
       // Falha ao colocar na fila lança erro para permitir reprocessar o pedido.
       const fila = await enfileirarWhatsApp(orderId);
       console.log('pedido: WhatsApp agendado', { orderId, ...fila });
