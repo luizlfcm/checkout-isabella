@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PRODUTOS, calcular } from '../api/_lib/produtos.js';
-import { ARQUIVOS, arquivosDaCompra, entregaPronta, chaveObjetoR2, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas, urlDocumentoWhatsApp, enviarWhatsAppReceitas } from '../api/_lib/receitas.js';
+import { ARQUIVOS, arquivosDaCompra, entregaPronta, chaveObjetoR2, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas, urlDocumentoWhatsApp, enviarWhatsAppReceitas, urlPdfVerificadaR2 } from '../api/_lib/receitas.js';
 import pagar from '../api/pagar.js';
 import webhook from '../api/mp-webhook.js';
 
@@ -98,6 +98,34 @@ test('WhatsApp anuncia anexos reais e links de e-mail, com URL autenticada termi
     assert.equal(urlDocumentoWhatsApp(pedido, 'outro'), '');
     assert.equal(mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_essencial' }, ''), '');
   } finally { restore(old); }
+});
+
+
+test('R2 somente libera URL à Evolution quando os primeiros bytes são PDF válido', async () => {
+  const old = keep(['R2_ACCOUNT_ID', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_KEY_RECEITAS_150']);
+  const original = globalThis.fetch;
+  try {
+    Object.assign(process.env, {
+      R2_ACCOUNT_ID: 'a'.repeat(32), R2_BUCKET: 'materiais-privados',
+      R2_ACCESS_KEY_ID: 'R2MOCK', R2_SECRET_ACCESS_KEY: 'mock-r2-signing-key',
+      R2_KEY_RECEITAS_150: '150-almocos-fitness.pdf',
+    });
+    let resposta = { status: 206, arrayBuffer: async () => Uint8Array.from([60,104,116,109,108]).buffer };
+    globalThis.fetch = async (url, options) => {
+      assert.ok(String(url).includes('.r2.cloudflarestorage.com/'));
+      assert.equal(options.headers.Range, 'bytes=0-4');
+      return resposta;
+    };
+    await assert.rejects(urlPdfVerificadaR2('receitas150'), /cabeçalho PDF válido/);
+    resposta = { status: 403, body: { cancel: async () => {} } };
+    await assert.rejects(urlPdfVerificadaR2('receitas150'), /HTTP 403/);
+    resposta = { status: 206, arrayBuffer: async () => Uint8Array.from([37,80,68,70,45]).buffer };
+    const validado = await urlPdfVerificadaR2('receitas150');
+    assert.ok(validado.includes('X-Amz-Signature='));
+  } finally {
+    globalThis.fetch = original;
+    restore(old);
+  }
 });
 
 test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link de contingência', async () => {
