@@ -1,9 +1,12 @@
 // Destino interno da fila QStash. Não é endpoint público de reenvio:
 // cada chamada precisa do JWT HS256 assinado pela própria Upstash.
 import { cmd } from './_lib/redis.js';
-import { chaveRegistro } from './_lib/pedido.js';
+import { chaveRegistro, statusSimples } from './_lib/pedido.js';
+import { mpFetch } from './_lib/mp.js';
+import { chaveParar } from './_lib/recuperacao.js';
+import { chaveCompradorReceitas } from './_lib/desconto-recuperacao.js';
 import { ehReceitas, enviarWhatsAppReceitas, possuiArquivo } from './_lib/receitas.js';
-import { assinaturaQStashValida, destinoWhatsApp } from './_lib/fila-whatsapp.js';
+import { assinaturaQStashValida, destinoWhatsApp, destinoRecuperacaoWhatsApp } from './_lib/fila-whatsapp.js';
 
 const PRAZO_CONCLUIDO = String(60 * 60 * 24 * 90);
 
@@ -38,14 +41,64 @@ export async function executarEntregaWhatsApp(id, { aguardar } = {}) {
   }
 }
 
+// Um único lembrete por comprador em 30 dias. Sem liberação de PDFs ou alteração no pedido.
+export async function executarLembreteWhatsAppReceitas(id) {
+  if (process.env.RECUPERACAO_WHATSAPP_RECEITAS !== '1' ||
+      process.env.RECUPERACAO_RECEITAS !== '1' || process.env.RECUPERACAO === '0') {
+    return { ok: true, motivo: 'lembrete desligado' };
+  }
+  const raw = await cmd(['GET', chaveRegistro(id)]);
+  if (!raw) return { ok: true, motivo: 'pedido inexistente' };
+  const reg = JSON.parse(raw);
+  if (!ehReceitas(reg.produto) || reg.whatsappRecuperacaoAutorizado !== true) return { ok: true, motivo: 'sem autorização' };
+  if (await cmd(['GET', 'chk_paid:' + id])) return { ok: true, motivo: 'já pago' };
+  if (await cmd(['GET', chaveCompradorReceitas(reg.produto, reg.email)])) return { ok: true, motivo: 'cliente já comprou' };
+  if (await cmd(['GET', chaveParar(reg.email)])) return { ok: true, motivo: 'lembretes cancelados' };
+  const pagamento = await mpFetch('/v1/orders/' + encodeURIComponent(id));
+  if (!pagamento.ok) return { ok: false, motivo: 'não foi possível verificar o pagamento' };
+  if (statusSimples(pagamento.data) !== 'pendente') return { ok: true, motivo: 'pedido não pendente' };
+  const num = String(reg.whatsapp || '').replace(/\D/g, '');
+  if (!/^55\d{10,11}$/.test(num)) return { ok: true, motivo: 'número inválido' };
+  const chaveEnvio = 'chk_rec_wa_unico:' + reg.produto + ':' + String(reg.email).trim().toLowerCase();
+  const lock = await cmd(['SET', chaveEnvio, '1', 'NX', 'EX', String(60 * 60 * 24 * 30)]);
+  if (lock !== 'OK') return { ok: true, motivo: 'já foi enviado outro lembrete' };
+  try {
+    const host = String(process.env.EVOLUTION_API_URL || '').replace(/\/$/, '');
+    const instance = String(process.env.EVOLUTION_INSTANCE || '');
+    const apiKey = String(process.env.EVOLUTION_API_KEY || '');
+    if (!host.startsWith('https://') || !instance || !apiKey) throw new Error('Evolution indisponível');
+    const primeiro = String(reg.nome || '').trim().split(/\s+/)[0] || '';
+    const plano = reg.produto === 'receitas_premium' ? 'premium' : 'essencial';
+    const params = new URLSearchParams({ email: reg.email, utm_source: 'recuperacao', utm_medium: 'whatsapp', utm_campaign: 'aviso_unico' });
+    const base = String(process.env.CHECKOUT_URL || 'https://pagamento.isabellabianchi.com.br').replace(/\/$/, '');
+    const link = base + '/receitas/' + plano + '?' + params.toString();
+    const mensagem = 'Olá' + (primeiro ? ', ' + primeiro : '') +
+      '! Aqui é da Pulso Saúde em Movimento. Seu pedido do 150 Almoços Fitness ainda está pendente.' +
+      '\n\nSe precisar retomar o pagamento, este é o seu link: ' + link +
+      '\n\nEste é nosso único lembrete pelo WhatsApp. Se já pagou, desconsidere.';
+    const resp = await fetch(host + '/message/sendText/' + encodeURIComponent(instance), {
+      method: 'POST',
+      headers: { apikey: apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ number: num, text: mensagem }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!resp.ok) throw new Error('Evolution HTTP ' + resp.status);
+    return { ok: true, motivo: 'lembrete único aceito pela Evolution' };
+  } catch (e) {
+    await cmd(['DEL', chaveEnvio]).catch(() => {});
+    return { ok: false, motivo: e?.message || 'falha Evolution' };
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
   const id = typeof req.query?.pedido === 'string' ? req.query.pedido : '';
+  const lembrete = req.query?.recuperacao === '1';
   let destino;
-  try { destino = destinoWhatsApp(id); }
+  try { destino = lembrete ? destinoRecuperacaoWhatsApp(id) : destinoWhatsApp(id); }
   catch { return res.status(400).json({ error: 'Pedido inválido' }); }
 
   const assinatura = req.headers?.['upstash-signature'];
@@ -56,8 +109,8 @@ export default async function handler(req, res) {
   }
 
   try {
-    const result = await executarEntregaWhatsApp(id);
-    console.log('fila: processamento de PDFs', { pedido: id, ...result });
+    const result = lembrete ? await executarLembreteWhatsAppReceitas(id) : await executarEntregaWhatsApp(id);
+    console.log(lembrete ? 'fila: lembrete único de recuperação' : 'fila: processamento de PDFs', { pedido: id, ...result });
     // Não devolver 2xx em falhas: QStash mantém a tarefa e tenta novamente.
     return res.status(result.ok ? 200 : 503).json(result);
   } catch (e) {
