@@ -363,6 +363,7 @@
     $('order-title').textContent = cfg.produto.nome;
     $('product-price').textContent = brl(basePrice());
     $('recovery-discount').hidden = !cfg.cupomAtivo;
+    $('recovery-expired').hidden = !(cupomLink && !cfg.cupomAtivo);
     // A garantia fica imediatamente abaixo do último benefício, após "Acesso vitalício aos materiais digitais".
     $('inclusions').innerHTML = [
       ...(cfg.produto.inclui || []).map((t) => `<span class="inc-item">${escape(t)}</span>`),
