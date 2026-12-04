@@ -56,7 +56,10 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
         return { ok: true, json: async () => ({ result }) };
       }
       if (uri.startsWith('https://' + 'a'.repeat(32) + '.r2.cloudflarestorage.com/')) {
-        assert.equal(opt.headers.Range, 'bytes=0-0');
+        assert.ok(['bytes=0-0', 'bytes=0-4'].includes(opt.headers.Range));
+        if (opt.headers.Range === 'bytes=0-4') {
+          return { status: 206, arrayBuffer: async () => Uint8Array.from([37,80,68,70,45]).buffer };
+        }
         return { status: 206, body: { cancel: async () => {} } };
       }
       if (uri.includes('/instance/connectionState/')) {
@@ -141,6 +144,8 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     const evo = chamadas.filter((x) => x.url.includes('/message/')).map((x) => JSON.parse(x.opt.body));
     const documentos = evo.filter((x) => x.mediatype === 'document');
     assert.equal(documentos.length, 3);
+    assert.ok(documentos.every(x => x.media.includes('.r2.cloudflarestorage.com/') &&
+      x.media.includes('X-Amz-Signature=')), 'não enviar HTML de Vercel como arquivo');
     assert.deepEqual(documentos.map((x) => x.fileName), [
       '150-almocos-fitness.pdf', 'guia-de-substituicoes.pdf', 'lista-de-compras-inteligente.pdf',
     ]);

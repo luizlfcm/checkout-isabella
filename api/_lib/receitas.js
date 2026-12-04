@@ -186,6 +186,26 @@ const prazoRegistro = String(60 * 60 * 24 * 90);
 const intervaloEntreMensagensMs = 3000;
 const aguardarEnvio = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// A Evolution deve receber o PDF real, não uma página HTML de proteção
+// do Vercel Preview nem um redirecionamento intermediário.
+// A URL é temporária (10 min), assinada no momento do envio e validada por magic bytes.
+export async function urlPdfVerificadaR2(slug) {
+  const url = assinarUrlR2(slug);
+  const resposta = await fetch(url, {
+    headers: { Range: 'bytes=0-4' },
+    signal: AbortSignal.timeout(12000),
+  });
+  if (resposta.status !== 206) {
+    await resposta.body?.cancel().catch(() => {});
+    throw new Error('R2 não entregou PDF parcial (HTTP ' + resposta.status + ')');
+  }
+  const inicio = Buffer.from(await resposta.arrayBuffer());
+  if (inicio.length !== 5 || inicio.toString('ascii') !== '%PDF-') {
+    throw new Error('Arquivo do R2 não possui cabeçalho PDF válido');
+  }
+  return url;
+}
+
 async function postarEvolution(host, instance, key, rota, corpo) {
   const r = await fetch(`${host}/message/${rota}/${encodeURIComponent(instance)}`, {
     method: 'POST',
@@ -209,10 +229,12 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
 
   const arquivos = arquivosDaCompra(reg.produto, reg.bumps);
   const documentos = arquivos.map((item, i) => ({
-    ...item, ordem: i + 1, url: urlDocumentoWhatsApp(orderId, item.slug),
+    ...item, ordem: i + 1,
     nomeArquivo: chaveObjetoR2(item.slug).split('/').pop(),
   }));
-  if (documentos.some((a) => !a.url)) return { enviado: false, motivo: 'documentos privados não configurados' };
+  if (documentos.some((a) => !/\.pdf$/i.test(a.nomeArquivo))) {
+    return { enviado: false, motivo: 'nomes dos PDFs privados não configurados' };
+  }
 
   try {
     let jaTentouEnviar = false;
@@ -240,12 +262,15 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
         if (acessoAtivo && !(await acessoAtivo(doc.slug))) {
           return { enviado: false, motivo: 'acesso revogado durante a entrega' };
         }
+        // A Evolution baixa diretamente do R2. O check de %PDF- evita enviar
+        // páginas de login, erros HTTP ou outros arquivos com extensão .pdf.
+        const urlPdf = await urlPdfVerificadaR2(doc.slug);
         // A pausa é compartilhada com textos para não enviar várias mensagens em sequência.
         const aceito = await enviarComIntervalo('sendMedia', {
           number: num,
           mediatype: 'document',
           mimetype: 'application/pdf',
-          media: doc.url,
+          media: urlPdf,
           fileName: doc.nomeArquivo,
           caption: `📘 ${String(doc.ordem).padStart(2, '0')}/${documentos.length} · ${doc.nome}`,
         });

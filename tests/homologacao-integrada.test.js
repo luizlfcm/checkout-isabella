@@ -76,6 +76,8 @@ test('webhook Order assinado -> Redis -> Resend -> QStash -> 12 PDFs Evolution, 
     QSTASH_NEXT_SIGNING_KEY: 'assinatura-qstash-futura-mock',
     VERCEL_ENV: 'preview',
     VERCEL_AUTOMATION_BYPASS_SECRET: 'bypass-da-vercel-apenas-mock',
+    R2_ACCOUNT_ID: 'a'.repeat(32), R2_BUCKET: 'materiais-privados',
+    R2_ACCESS_KEY_ID: 'R2MOCK', R2_SECRET_ACCESS_KEY: 'mock-r2-signing-key',
     DASHBOARD_URL: '', DASHBOARD_WEBHOOK_SECRET: '',
     META_PIXEL_ID: '', META_CAPI_TOKEN: '',
     META_PIXEL_ID_RECEITAS_PREMIUM: '', META_CAPI_TOKEN_RECEITAS_PREMIUM: '',
@@ -122,6 +124,10 @@ test('webhook Order assinado -> Redis -> Resend -> QStash -> 12 PDFs Evolution, 
         assert.equal(options.method, 'POST');
         queue.push({ url, headers: options.headers, body: options.body });
         return json({ messageId: 'qstash-msg-mock' });
+      }
+      if (url.includes('.r2.cloudflarestorage.com/')) {
+        assert.equal(options.headers.Range, 'bytes=0-4');
+        return { status: 206, arrayBuffer: async () => Uint8Array.from([37,80,68,70,45]).buffer };
       }
       if (url.startsWith('https://evolution.mock.invalid/message/')) {
         const data = JSON.parse(options.body);
@@ -186,6 +192,8 @@ test('webhook Order assinado -> Redis -> Resend -> QStash -> 12 PDFs Evolution, 
     assert.equal(w.body.ok, true);
     assert.equal(redis.get('chk_wa:' + ID), '1');
     assert.equal(media.length, 12);
+    assert.ok(media.every(m => m.media.includes('.r2.cloudflarestorage.com/') && m.media.includes('X-Amz-Signature=')),
+      '12 PDFs diretamente do R2');
     assert.equal(new Set(media.map(m => m.fileName)).size, 12);
     assert.equal(media.every(m => m.number === REG.whatsapp && m.mediatype === 'document'), true);
     assert.equal(texts.length, 2, 'abertura e confirmação final apenas uma vez');

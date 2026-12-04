@@ -9,7 +9,8 @@ const nomes = ['KV_REST_API_URL', 'KV_REST_API_TOKEN', 'QSTASH_TOKEN',
   'QSTASH_CURRENT_SIGNING_KEY', 'QSTASH_NEXT_SIGNING_KEY',
   'CHECKOUT_URL', 'RECEITAS_DOWNLOAD_SECRET',
   'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE',
-  'VERCEL_ENV', 'VERCEL_AUTOMATION_BYPASS_SECRET'];
+  'VERCEL_ENV', 'VERCEL_AUTOMATION_BYPASS_SECRET',
+  'R2_ACCOUNT_ID', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'];
 const salvar = () => Object.fromEntries(nomes.map((k) => [k, process.env[k]]));
 function restaurar(env) {
   for (const [k, v] of Object.entries(env)) {
@@ -138,6 +139,8 @@ test('worker recusa chamada sem assinatura e reenvia apenas o PDF pendente', asy
       EVOLUTION_API_URL: 'https://evolution.teste.com',
       EVOLUTION_API_KEY: 'chave-evolution',
       EVOLUTION_INSTANCE: 'pulso',
+      R2_ACCOUNT_ID: 'a'.repeat(32), R2_BUCKET: 'materiais-privados',
+      R2_ACCESS_KEY_ID: 'R2MOCK', R2_SECRET_ACCESS_KEY: 'mock-r2-signing-key',
     });
     redis.set('chk_order:' + pedido, JSON.stringify({
       produto: 'receitas_essencial', nome: 'Ana', whatsapp: '5521999999999', bumps: [],
@@ -158,6 +161,10 @@ test('worker recusa chamada sem assinatura e reenvia apenas o PDF pendente', asy
         }
         if (acao === 'DEL') { redis.delete(chave); resultado = 1; }
         return { ok: true, json: async () => ({ result: resultado }) };
+      }
+      if (String(url).includes('.r2.cloudflarestorage.com/')) {
+        assert.equal(opt.headers.Range, 'bytes=0-4');
+        return { status: 206, arrayBuffer: async () => Uint8Array.from([37,80,68,70,45]).buffer };
       }
       const body = JSON.parse(opt.body);
       if (String(url).includes('/sendMedia/')) {

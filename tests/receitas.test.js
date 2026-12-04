@@ -101,7 +101,7 @@ test('WhatsApp anuncia anexos reais e links de e-mail, com URL autenticada termi
 });
 
 test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link de contingência', async () => {
-  const envKeys = ['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL', 'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', ...Object.values(ARQUIVOS).map((x) => x.env)];
+  const envKeys = ['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL', 'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'R2_ACCOUNT_ID', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', ...Object.values(ARQUIVOS).map((x) => x.env)];
   const oldEnv = keep(envKeys);
   const oldFetch = globalThis.fetch;
   const redis = new Map();
@@ -115,6 +115,8 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
       CHECKOUT_URL: 'https://pagamento.exemplo.com.br',
       EVOLUTION_API_URL: 'https://evolution.exemplo.com.br',
       EVOLUTION_API_KEY: 'chave-de-teste', EVOLUTION_INSTANCE: 'pulso',
+      R2_ACCOUNT_ID: 'a'.repeat(32), R2_BUCKET: 'materiais-privados',
+      R2_ACCESS_KEY_ID: 'R2MOCK', R2_SECRET_ACCESS_KEY: 'mock-r2-signing-key',
       KV_REST_API_URL: 'https://redis.exemplo.com.br', KV_REST_API_TOKEN: 'redis-de-teste',
     });
     for (const [slug, obj] of Object.entries(ARQUIVOS)) process.env[obj.env] = `${slug}.pdf`;
@@ -124,6 +126,10 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
         if (acao === 'GET') return { ok: true, json: async () => ({ result: redis.get(chave) || null }) };
         if (acao === 'SET') { redis.set(chave, valor); return { ok: true, json: async () => ({ result: 'OK' }) }; }
         throw new Error(`Operação Redis não simulada: ${acao}`);
+      }
+      if (String(url).includes('.r2.cloudflarestorage.com/')) {
+        assert.equal(options.headers.Range, 'bytes=0-4');
+        return { status: 206, arrayBuffer: async () => Uint8Array.from([37,80,68,70,45]).buffer };
       }
       const corpo = JSON.parse(options.body);
       chamadas.push({ rota: String(url).includes('/sendMedia/') ? 'media' : 'text', ...corpo });
@@ -138,6 +144,10 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
     const primeira = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
     assert.equal(primeira.enviado, false);
     assert.equal(chamadas.filter((x) => x.rota === 'media').length, 12);
+    assert.ok(chamadas.filter(x => x.rota === 'media').every(x =>
+      x.media.startsWith('https://' + 'a'.repeat(32) + '.r2.cloudflarestorage.com/') &&
+      x.media.includes('X-Amz-Signature=') && !x.media.includes('pagamento.exemplo.com.br')),
+      'Evolution deve receber URL direta assinada do R2, nunca URL protegida Vercel');
     assert.deepEqual(pausas, Array(13).fill(3000)); // Abertura, PDFs e fallback têm pausas.
     assert.ok(chamadas.filter((x) => x.rota === 'media').every((x) => x.mediatype === 'document' && x.mimetype === 'application/pdf' && x.media.endsWith('.pdf')));
     assert.ok(chamadas.some((x) => x.rota === 'text' && x.text.includes('não puderam ser anexados')));
