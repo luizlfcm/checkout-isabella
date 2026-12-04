@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import handler from '../api/materiais.js';
+import handler from '../api/baixar-receitas.js';
+const consulta = (req, res) => handler({...req, query: {...req.query, acao: 'biblioteca'}}, res);
 import { tokenArquivo, urlBiblioteca, arquivosDaCompra } from '../api/_lib/receitas.js';
 
 const ID = 'ORDTESTEBIBLIOTECA123456789';
@@ -41,13 +42,13 @@ test('biblioteca privada lista somente arquivos comprados, numera e revoga quand
     assert.equal(url.searchParams.get('t'),token);
 
     const invalid=res();
-    await handler({method:'GET',query:{t:'falso'}},invalid);
+    await consulta({method:'GET',query:{t:'falso'}},invalid);
     assert.equal(invalid.code,403);
     const another=res();
-    await handler({method:'GET',query:{t:tokenArquivo(ID,'lista')}},another);
+    await consulta({method:'GET',query:{t:tokenArquivo(ID,'lista')}},another);
     assert.equal(another.code,403,'token para um PDF diferente não libera a pasta');
     const missing=res();
-    await handler({method:'GET',query:{t:token}},missing);
+    await consulta({method:'GET',query:{t:token}},missing);
     assert.equal(missing.code,403);
     assert.equal(missing.headers['Cache-Control'],'private, no-store, max-age=0');
 
@@ -55,7 +56,7 @@ test('biblioteca privada lista somente arquivos comprados, numera e revoga quand
       'receitas150','substituicoes','lista','airfryer60','slug-de-outro-produto'
     ]}));
     const ok=res();
-    await handler({method:'GET',query:{t:token}},ok);
+    await consulta({method:'GET',query:{t:token}},ok);
     assert.equal(ok.code,200);
     assert.equal(ok.body.total,4);
     assert.deepEqual(ok.body.arquivos.map(x=>x.numero),['01','02','03','04']);
@@ -71,7 +72,7 @@ test('biblioteca privada lista somente arquivos comprados, numera e revoga quand
     const premium=arquivosDaCompra('receitas_premium',['airfryer_60','sobremesas_60','fibermaxxing_30']).map(x=>x.slug);
     dados.set('chk_receitas_access:'+ID,JSON.stringify({ativo:true,slugs:premium}));
     const all=res();
-    await handler({method:'GET',query:{t:token}},all);
+    await consulta({method:'GET',query:{t:token}},all);
     assert.equal(all.code,200);
     assert.equal(all.body.total,12);
     assert.deepEqual(all.body.arquivos.map(x=>x.numero),Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0')));
@@ -81,7 +82,7 @@ test('biblioteca privada lista somente arquivos comprados, numera e revoga quand
     process.env.VERCEL_ENV='preview';
     process.env.MP_MODO_TESTE='1';
     const preview=res();
-    await handler({method:'GET',query:{t:token}},preview);
+    await consulta({method:'GET',query:{t:token}},preview);
     assert.equal(preview.code,200);
     assert.ok(preview.body.arquivos.every(x=>x.url.includes('.r2.cloudflarestorage.com/')));
     assert.ok(preview.body.arquivos.every(x=>x.url.includes('X-Amz-Expires=600')));
@@ -89,11 +90,11 @@ test('biblioteca privada lista somente arquivos comprados, numera e revoga quand
 
     dados.delete('chk_receitas_access:'+ID);
     const revoked=res();
-    await handler({method:'GET',query:{t:token}},revoked);
+    await consulta({method:'GET',query:{t:token}},revoked);
     assert.equal(revoked.code,403);
     dados.set('chk_receitas_access:'+ID,JSON.stringify({ativo:false,slugs:premium}));
     const refunded=res();
-    await handler({method:'GET',query:{t:token}},refunded);
+    await consulta({method:'GET',query:{t:token}},refunded);
     assert.equal(refunded.code,403);
   }finally{
     globalThis.fetch=original;
@@ -105,7 +106,7 @@ test('página mobile da biblioteca mantém nomes apenas vindos da API e não con
   const page=readFileSync(new URL('../materiais.html',import.meta.url),'utf8');
   assert.match(page,/Minha biblioteca digital/);
   assert.match(page,/Abrir PDF/);
-  assert.match(page,/\/api\/materiais\?t=/);
+  assert.match(page,/\/api\/baixar-receitas\?acao=biblioteca&t=/);
   assert.match(page,/aria-live="polite"/);
   assert.match(page,/no-referrer/);
   assert.doesNotMatch(page,/R2_SECRET_ACCESS_KEY|VERCEL_AUTOMATION_BYPASS_SECRET|QSTASH_TOKEN/);

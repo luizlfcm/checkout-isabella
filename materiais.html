@@ -73,7 +73,7 @@ a:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
   const token=new URLSearchParams(location.search).get('t')||'';
   if(!token){status.textContent='Link incompleto. Abra o link recebido no WhatsApp ou no e-mail da Pulso.';return;}
   try{
-    const response=await fetch('/api/materiais?t='+encodeURIComponent(token),{
+    const response=await fetch('/api/baixar-receitas?acao=biblioteca&t='+encodeURIComponent(token),{
       headers:{'Accept':'application/json'},cache:'no-store',credentials:'same-origin'
     });
     if(!response.ok)throw Error(response.status===403?
