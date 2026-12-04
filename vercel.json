@@ -1,19 +1,51 @@
 {
   "functions": {
-    "api/processar-entrega.js": { "maxDuration": 300 }
+    "api/processar-entrega.js": {
+      "maxDuration": 300
+    },
+    "api/testar-entrega.js": {
+      "maxDuration": 300
+    }
   },
   "rewrites": [
-    { "source": "/api/processar-entrega/:pedido", "destination": "/api/processar-entrega?pedido=:pedido" },
-    { "source": "/arquivo/:token/:nome", "destination": "/api/baixar-receitas?t=:token" },
-    { "source": "/receitas/essencial", "destination": "/receitas.html" },
-    { "source": "/receitas/premium", "destination": "/receitas.html" },
-    { "source": "/firme", "destination": "/index.html" },
-    { "source": "/firme/:item", "destination": "/index.html" }
+    {
+      "source": "/api/processar-entrega/:pedido",
+      "destination": "/api/processar-entrega?pedido=:pedido"
+    },
+    {
+      "source": "/arquivo/:token/:nome",
+      "destination": "/api/baixar-receitas?t=:token"
+    },
+    {
+      "source": "/receitas/essencial",
+      "destination": "/receitas.html"
+    },
+    {
+      "source": "/receitas/premium",
+      "destination": "/receitas.html"
+    },
+    {
+      "source": "/firme",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/firme/:item",
+      "destination": "/index.html"
+    }
   ],
   "headers": [
-    { "source": "/(.*)", "headers": [
-      { "key": "X-Content-Type-Options", "value": "nosniff" },
-      { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
-    ] }
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        }
+      ]
+    }
   ]
 }
