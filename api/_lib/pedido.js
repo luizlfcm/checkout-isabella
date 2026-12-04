@@ -59,7 +59,7 @@ async function anotarCapi(id, info) {
 async function capiPurchase(reg, id) {
   // Exatamente o mesmo ID usado pelo Pixel do navegador (inclusive nos dois planos de receitas).
   const pixel = metaPixelId(reg.produto);
-  const tok = process.env[`META_CAPI_TOKEN_${envId(reg.produto)}`] || process.env.META_CAPI_TOKEN;
+  const tok = process.env[`META_CAPI_TOKEN_${envId(reg.produto)}`] || (String(reg.produto).startsWith('receitas_') ? process.env.META_CAPI_TOKEN_RECEITAS : '') || process.env.META_CAPI_TOKEN;
   if (!pixel || !tok) { console.warn('capi: pixel/token ausente', { produto: reg.produto, temPixel: !!pixel, temToken: !!tok }); await anotarCapi(id, { resultado: 'nao_enviado', motivo: 'pixel ou token ausente', temPixel: !!pixel, temToken: !!tok }); return; }
   const sha = (v) => createHash('sha256').update(String(v).trim().toLowerCase()).digest('hex');
   const body = {
