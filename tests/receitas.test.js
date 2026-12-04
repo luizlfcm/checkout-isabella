@@ -10,19 +10,19 @@ import webhook from '../api/mp-webhook.js';
 const keep = (keys) => Object.fromEntries(keys.map((k) => [k, process.env[k]]));
 const restore = (old) => Object.entries(old).forEach(([k, v]) => (v == null ? delete process.env[k] : process.env[k] = v));
 
-test('parcelamento das receitas até 12x respeita limite próprio sem mudar FIRME', () => {
+test('parcelamento das receitas até 3x respeita limite próprio sem mudar FIRME', () => {
   const old = keep(['MAX_PARCELAS', 'MAX_PARCELAS_RECEITAS']);
   try {
     delete process.env.MAX_PARCELAS;
     delete process.env.MAX_PARCELAS_RECEITAS;
-    assert.equal(limiteParcelas('receitas_premium'), 12);
-    assert.equal(limiteParcelas('receitas_essencial'), 12);
+    assert.equal(limiteParcelas('receitas_premium'), 3);
+    assert.equal(limiteParcelas('receitas_essencial'), 3);
     assert.equal(limiteParcelas('firme'), 3);
-    process.env.MAX_PARCELAS_RECEITAS = '6';
-    assert.equal(limiteParcelas('receitas_premium'), 6);
+    process.env.MAX_PARCELAS_RECEITAS = '2';
+    assert.equal(limiteParcelas('receitas_premium'), 2);
     assert.equal(limiteParcelas('firme'), 3);
     process.env.MAX_PARCELAS_RECEITAS = '99';
-    assert.equal(limiteParcelas('receitas_premium'), 12);
+    assert.equal(limiteParcelas('receitas_premium'), 3);
   } finally { restore(old); }
 });
 
@@ -37,7 +37,23 @@ test('checkout oferece parcelamento com juros mostrados antes do pagamento', () 
   assert.match(js, /maxParcelas/);
 });
 
-test('preços são fixados no servidor e não no navegador', () => {
+test('order bumps mostram benefícios objetivos e CTAs específicos sem alterar preços', () => {
+  const produto = PRODUTOS.receitas_premium;
+  const plano = PRODUTOS.receitas_essencial;
+  assert.deepEqual(produto.bumps.map((b) => b.id), ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30']);
+  assert.deepEqual(produto.bumps.map((b) => b.preco), [7.9, 8.9, 14.9]);
+  assert.deepEqual(produto.bumps, plano.bumps);
+  for (const bump of produto.bumps) {
+    assert.ok(bump.desc.length >= 60 && bump.desc.length <= 150);
+    assert.ok(bump.cta.length >= 15);
+  }
+  const html = readFileSync(new URL('../receitas.html', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../receitas.js', import.meta.url), 'utf8');
+  assert.match(html, /Até 3x, com juros quando houver/);
+  assert.match(js, /b\.cta/);
+});
+
+test('preços são fixados no servidor e não no navegador', () {
   assert.equal(PRODUTOS.receitas_essencial.preco, 19.99);
   assert.equal(PRODUTOS.receitas_premium.preco, 29.90);
   assert.equal(calcular('receitas_essencial', []).centavos, 1999);
