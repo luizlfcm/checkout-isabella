@@ -3,6 +3,7 @@
     "api/processar-entrega.js": { "maxDuration": 300 }
   },
   "rewrites": [
+    { "source": "/api/processar-entrega/:pedido/recuperacao", "destination": "/api/processar-entrega?pedido=:pedido&recuperacao=1" },
     { "source": "/api/processar-entrega/:pedido", "destination": "/api/processar-entrega?pedido=:pedido" },
     { "source": "/arquivo/:token/:nome", "destination": "/api/baixar-receitas?t=:token" },
     { "source": "/receitas/essencial", "destination": "/receitas.html" },
