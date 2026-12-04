@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PRODUTOS, calcular } from '../api/_lib/produtos.js';
-import { ARQUIVOS, arquivosDaCompra, entregaPronta, chaveObjetoR2, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas, urlDocumentoWhatsApp, enviarWhatsAppReceitas, urlPdfVerificadaR2 } from '../api/_lib/receitas.js';
+import { ARQUIVOS, arquivosDaCompra, entregaPronta, chaveObjetoR2, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas, urlDocumentoWhatsApp, enviarWhatsAppReceitas, urlPdfVerificadaR2, urlBiblioteca } from '../api/_lib/receitas.js';
 import pagar from '../api/pagar.js';
 import webhook from '../api/mp-webhook.js';
 
@@ -63,41 +63,34 @@ test('os 12 PDFs reais do R2 privado têm chave padrão e permitem override pont
   } finally { restore(old); }
 });
 
-test('WhatsApp explica guia principal e acesso completo por e-mail, sem prometer vários anexos', () => {
-  const old = keep(['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL', 'R2_KEY_RECEITAS_150']);
+test('WhatsApp envia um único link pessoal da biblioteca com todos os materiais comprados', () => {
+  const old = keep(['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL']);
   try {
     process.env.RECEITAS_DOWNLOAD_SECRET = 'abcdef0123456789abcdef0123456789abcdef';
     process.env.CHECKOUT_URL = 'https://pagamento.exemplo.com.br';
-    process.env.R2_KEY_RECEITAS_150 = '150-almocos-fitness.pdf';
     const pedido = 'ORD01HRYFWNYRE1MR1E60MW3X0T2P';
     const basico = mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_essencial', bumps: [] }, pedido);
-    assert.match(basico, /Pagamento confirmado!/);
-    assert.match(basico, /Pulso Saúde em Movimento/);
-    assert.match(basico, /Isabella Bianchi · Nutricionista/);
-    assert.match(basico, /Luiz Miranda · Treinador Esportivo/);
-    assert.match(basico, /@pulsosaudeemmovimento/);
-    assert.match(basico, /3 materiais digitais/);
-    assert.match(basico, /apenas o PDF do .guia principal/);
-    assert.match(basico, /No e-mail informado na compra/);
-    assert.match(basico, /ABRIR E BAIXAR PDF/);
-    assert.match(basico, /Spam e Promoções/);
-    const premium = mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_premium', bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'] }, pedido);
-    assert.match(premium, /12 materiais digitais/);
-    assert.match(premium, /incluindo os extras adquiridos/);
-    assert.doesNotMatch(premium, /arquivos PDF.*aqui no WhatsApp/);
-    const homologacao = mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_premium', testeEntrega: true }, pedido);
-    assert.match(homologacao, /TESTE DE ENTREGA/);
-    assert.match(homologacao, /Nenhuma compra foi realizada/);
-    assert.match(homologacao, /Luiz Miranda/);
-    assert.doesNotMatch(homologacao, /Pagamento confirmado/);
-    assert.doesNotMatch(premium, /\/api\/baixar-receitas\?t=/);
-    const url = new URL(urlDocumentoWhatsApp(pedido, 'receitas150'));
+    assert.match(basico, /Seu pagamento foi confirmado/);
+    assert.match(basico, /3 materiais da sua compra/);
+    assert.match(basico, /biblioteca digital/i);
+    assert.match(basico, /Abra.*PDF/i);
+    assert.match(basico, /suporte@isabellabianchi\.com\.br/);
+    assert.match(basico, /Isabella Bianchi e Luiz Miranda/);
+    assert.match(basico, /\/materiais\.html\?t=/);
+    assert.doesNotMatch(basico, /guia principal.*na próxima mensagem/);
+    const url = new URL(urlBiblioteca(pedido));
     assert.equal(url.hostname, 'pagamento.exemplo.com.br');
-    assert.match(url.pathname, /\/arquivo\/[^/]+\/150-almocos-fitness\.pdf$/);
-    const token = url.pathname.split('/')[2];
-    assert.deepEqual(decodificarToken(token), { id: pedido, slug: 'receitas150' });
-    assert.equal(url.search, '');
-    assert.equal(urlDocumentoWhatsApp(pedido, 'outro'), '');
+    assert.deepEqual(decodificarToken(url.searchParams.get('t')), { id: pedido, slug: 'receitas150' });
+    const premium = mensagemWhatsAppReceitas({
+      nome: 'Ana', produto: 'receitas_premium',
+      bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'],
+    }, pedido);
+    assert.match(premium, /12 materiais da sua compra/);
+    assert.match(premium, /bônus e extras escolhidos/);
+    const teste = mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_essencial', testeEntrega: true }, pedido);
+    assert.match(teste, /TESTE DE ENTREGA/);
+    assert.match(teste, /nenhuma compra ou cobrança/);
+    assert.doesNotMatch(teste, /Seu pagamento foi confirmado/);
     assert.equal(mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_essencial' }, ''), '');
   } finally { restore(old); }
 });
@@ -130,14 +123,14 @@ test('R2 somente libera URL à Evolution quando os primeiros bytes são PDF vál
   }
 });
 
-test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link de contingência', async () => {
-  const envKeys = ['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL', 'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'R2_ACCOUNT_ID', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', ...Object.values(ARQUIVOS).map((x) => x.env)];
-  const oldEnv = keep(envKeys);
-  const oldFetch = globalThis.fetch;
+test('Evolution envia uma única mensagem de biblioteca e repete só após falha', async () => {
+  const keys = ['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL',
+    'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE',
+    'KV_REST_API_URL', 'KV_REST_API_TOKEN'];
+  const env = keep(keys);
+  const savedFetch = globalThis.fetch;
   const redis = new Map();
-  const chamadas = [];
-  const pausas = [];
-  const aguardar = async (ms) => { pausas.push(ms); };
+  const pedidos = [];
   let falharUmaVez = true;
   try {
     Object.assign(process.env, {
@@ -145,54 +138,46 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
       CHECKOUT_URL: 'https://pagamento.exemplo.com.br',
       EVOLUTION_API_URL: 'https://evolution.exemplo.com.br',
       EVOLUTION_API_KEY: 'chave-de-teste', EVOLUTION_INSTANCE: 'pulso',
-      R2_ACCOUNT_ID: 'a'.repeat(32), R2_BUCKET: 'materiais-privados',
-      R2_ACCESS_KEY_ID: 'R2MOCK', R2_SECRET_ACCESS_KEY: 'mock-r2-signing-key',
       KV_REST_API_URL: 'https://redis.exemplo.com.br', KV_REST_API_TOKEN: 'redis-de-teste',
     });
-    for (const [slug, obj] of Object.entries(ARQUIVOS)) process.env[obj.env] = `${slug}.pdf`;
-    globalThis.fetch = async (url, options) => {
-      if (url === 'https://redis.exemplo.com.br') {
-        const [acao, chave, valor] = JSON.parse(options.body);
-        if (acao === 'GET') return { ok: true, json: async () => ({ result: redis.get(chave) || null }) };
-        if (acao === 'SET') { redis.set(chave, valor); return { ok: true, json: async () => ({ result: 'OK' }) }; }
-        throw new Error(`Operação Redis não simulada: ${acao}`);
+    globalThis.fetch = async (url, opts) => {
+      if (String(url) === 'https://redis.exemplo.com.br') {
+        const [operacao, chave, valor] = JSON.parse(opts.body);
+        if (operacao === 'GET') return { ok: true, json: async () => ({ result: redis.get(chave) ?? null }) };
+        if (operacao === 'SET') {
+          redis.set(chave, valor);
+          return { ok: true, json: async () => ({ result: 'OK' }) };
+        }
+        throw Error('Redis inesperado: ' + operacao);
       }
-      if (String(url).includes('.r2.cloudflarestorage.com/')) {
-        assert.equal(options.headers.Range, 'bytes=0-4');
-        return { status: 206, arrayBuffer: async () => Uint8Array.from([37,80,68,70,45]).buffer };
-      }
-      const corpo = JSON.parse(options.body);
-      chamadas.push({ rota: String(url).includes('/sendMedia/') ? 'media' : 'text', ...corpo });
-      if (String(url).includes('/sendMedia/') && corpo.fileName === 'receitas150.pdf' && falharUmaVez) {
+      assert.ok(String(url).includes('/message/sendText/'), 'nunca disparar sendMedia');
+      pedidos.push(JSON.parse(opts.body));
+      if (falharUmaVez) {
         falharUmaVez = false;
         return { ok: false, status: 503 };
       }
       return { ok: true, status: 201 };
     };
-    const reg = { nome: 'Ana', produto: 'receitas_premium', whatsapp: '5521988887777', bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'] };
     const pedido = 'ORD01HRYFWNYRE1MR1E60MW3X0T2P';
-    const primeira = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
+    const reg = { nome: 'Ana', produto: 'receitas_premium', whatsapp: '5521988887777',
+      bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'] };
+    const primeira = await enviarWhatsAppReceitas(reg, pedido);
     assert.equal(primeira.enviado, false);
-    assert.equal(chamadas.filter((x) => x.rota === 'media').length, 1);
-    assert.ok(chamadas.filter(x => x.rota === 'media').every(x => x.fileName === 'receitas150.pdf'));
-    assert.ok(chamadas.filter(x => x.rota === 'media').every(x =>
-      x.media.startsWith('https://' + 'a'.repeat(32) + '.r2.cloudflarestorage.com/') &&
-      x.media.includes('X-Amz-Signature=') && !x.media.includes('pagamento.exemplo.com.br')),
-      'Evolution deve receber URL direta assinada do R2, nunca URL protegida Vercel');
-    assert.deepEqual(pausas, [12000, 12000]); // Texto, guia principal (falha) e aviso de contingência.
-    assert.ok(chamadas.filter((x) => x.rota === 'media').every((x) => x.mediatype === 'document' && x.mimetype === 'application/pdf' && /\.pdf\?X-Amz-Algorithm=/.test(x.media)));
-    assert.ok(chamadas.some((x) => x.rota === 'text' && x.text.includes('Não conseguimos anexar')));
-    const segunda = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
+    assert.equal(redis.has('chk_wa_receitas:' + pedido + ':biblioteca'), false);
+    const segunda = await enviarWhatsAppReceitas(reg, pedido);
     assert.equal(segunda.enviado, true);
-    assert.equal(chamadas.filter((x) => x.rota === 'media').length, 2); // apenas guia principal é reprocessado
-    assert.deepEqual(pausas, [12000, 12000]); // Retry sem texto duplicado não cria espera artificial.
-    assert.equal(chamadas.filter((x) => x.rota === 'text' && x.text.includes('Pagamento confirmado')).length, 1);
-    assert.equal(chamadas.filter((x) => x.rota === 'text' && x.text.includes('Entrega concluída')).length, 0);
-    assert.equal(chamadas.filter(x => x.rota === 'text').length, 2); // abertura + contingência, não terceira mensagem comercial
-    const terceira = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
+    assert.equal(segunda.totalMateriais, 12);
+    assert.equal(redis.get('chk_wa_receitas:' + pedido + ':biblioteca'), '1');
+    const terceira = await enviarWhatsAppReceitas(reg, pedido);
     assert.equal(terceira.enviado, true);
-    assert.equal(chamadas.filter(x => x.rota === 'media').length, 2);
-  } finally { globalThis.fetch = oldFetch; restore(oldEnv); }
+    assert.equal(terceira.existente, true);
+    assert.equal(pedidos.length, 2, 'uma falha e somente um envio aceito');
+    assert.ok(pedidos.every(p => p.number === reg.whatsapp && p.text.includes('/materiais.html?t=')));
+    assert.ok(pedidos.every(p => p.text.includes('12 materiais da sua compra')));
+  } finally {
+    globalThis.fetch = savedFetch;
+    restore(env);
+  }
 });
 
 test('checkout só ativa com credenciais de entrega e não precisa de 12 variáveis de nome', () => {

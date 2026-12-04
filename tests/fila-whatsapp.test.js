@@ -120,14 +120,12 @@ test('agendamento QStash é persistido no Redis e não publica duplicado em webh
   } finally { globalThis.fetch = original; restaurar(old); }
 });
 
-test('worker recusa chamada sem assinatura e reenvia apenas o PDF pendente', async () => {
+test('worker exige JWT e entrega uma única mensagem com link, sem duplicar ou enviar arquivos', async () => {
   const old = salvar();
-  const original = globalThis.fetch;
+  const previousFetch = globalThis.fetch;
   const redis = new Map();
-  const medias = [];
-  const mensagens = [];
-  const intervalos = [];
-  let falharUma = true;
+  const messages = [];
+  let falharPrimeira = true;
   try {
     Object.assign(process.env, {
       KV_REST_API_URL: 'https://redis.teste',
@@ -139,77 +137,58 @@ test('worker recusa chamada sem assinatura e reenvia apenas o PDF pendente', asy
       EVOLUTION_API_URL: 'https://evolution.teste.com',
       EVOLUTION_API_KEY: 'chave-evolution',
       EVOLUTION_INSTANCE: 'pulso',
-      R2_ACCOUNT_ID: 'a'.repeat(32), R2_BUCKET: 'materiais-privados',
-      R2_ACCESS_KEY_ID: 'R2MOCK', R2_SECRET_ACCESS_KEY: 'mock-r2-signing-key',
     });
     redis.set('chk_order:' + pedido, JSON.stringify({
       produto: 'receitas_essencial', nome: 'Ana', whatsapp: '5521999999999', bumps: [],
     }));
     redis.set('chk_paid:' + pedido, '1');
-    redis.set('chk_receitas_access:' + pedido, JSON.stringify({
-      ativo: true, slugs: ['receitas150', 'substituicoes', 'lista'],
-    }));
-    globalThis.fetch = async (url, opt) => {
+    redis.set('chk_receitas_access:' + pedido,
+      JSON.stringify({ ativo: true, slugs: ['receitas150', 'substituicoes', 'lista'] }));
+    globalThis.fetch = async (url, opts) => {
       if (url === 'https://redis.teste') {
-        const [acao, chave, valor, ...args] = JSON.parse(opt.body);
-        let resultado = null;
-        if (acao === 'GET') resultado = redis.get(chave) ?? null;
-        if (acao === 'SET') {
-          if (!args.includes('NX') || !redis.has(chave)) {
-            redis.set(chave, valor); resultado = 'OK';
-          }
+        const [op, k, v, ...args] = JSON.parse(opts.body);
+        let result = null;
+        if (op === 'GET') result = redis.get(k) ?? null;
+        if (op === 'SET' && (!args.includes('NX') || !redis.has(k))) {
+          redis.set(k, v); result = 'OK';
         }
-        if (acao === 'DEL') { redis.delete(chave); resultado = 1; }
-        return { ok: true, json: async () => ({ result: resultado }) };
+        if (op === 'DEL') { redis.delete(k); result = 1; }
+        return { ok: true, json: async () => ({ result }) };
       }
-      if (String(url).includes('.r2.cloudflarestorage.com/')) {
-        assert.equal(opt.headers.Range, 'bytes=0-4');
-        return { status: 206, arrayBuffer: async () => Uint8Array.from([37,80,68,70,45]).buffer };
-      }
-      const body = JSON.parse(opt.body);
-      if (String(url).includes('/sendMedia/')) {
-        medias.push(body);
-        if (body.fileName === '150-almocos-fitness.pdf' && falharUma) {
-          falharUma = false; return { ok: false, status: 503 };
-        }
-      } else if (String(url).includes('/sendText/')) {
-        mensagens.push(body);
-      } else {
-        throw new Error('Chamou URL inesperada');
-      }
+      assert.ok(String(url).includes('/message/sendText/'), 'sem anexos');
+      messages.push(JSON.parse(opts.body));
+      if (falharPrimeira) { falharPrimeira = false; return { ok: false, status: 503 }; }
       return { ok: true, status: 201 };
     };
-    const semAutenticacao = { headers: { 'upstash-signature': 'falsa' }, query: { pedido }, method: 'POST' };
     let status = 0;
-    const response = { setHeader() {}, status(n) { status = n; return this; }, json() { return this; } };
-    await handler(semAutenticacao, response);
+    const res = { setHeader(){}, status(n){status=n;return this;}, json(){return this;} };
+    await handler({ method: 'POST', query: { pedido }, headers: { 'upstash-signature': 'invalida' } }, res);
     assert.equal(status, 401);
-    assert.equal(medias.length, 0);
+    assert.equal(messages.length, 0);
 
-    const primeira = await executarEntregaWhatsApp(pedido, { aguardar: async ms => { intervalos.push(ms); } });
+    const primeira = await executarEntregaWhatsApp(pedido);
     assert.equal(primeira.ok, false);
-    assert.equal(medias.length, 1);
-    assert.equal(medias[0].fileName, '150-almocos-fitness.pdf');
+    assert.equal(messages.length, 1);
     assert.equal(redis.has('chk_wa:' + pedido), false);
-    assert.ok(mensagens.some((m) => m.text.includes('Não conseguimos anexar')));
-    assert.deepEqual(intervalos, [12000, 12000],
-      'pausas apenas entre abertura, guia principal e mensagem de contingência');
 
-    const segunda = await executarEntregaWhatsApp(pedido, { aguardar: async ms => { intervalos.push(ms); } });
+    const segunda = await executarEntregaWhatsApp(pedido);
     assert.equal(segunda.ok, true);
-    assert.equal(medias.length, 2); // apenas o guia principal que falhou é repetido
     assert.equal(redis.get('chk_wa:' + pedido), '1');
-    assert.deepEqual(intervalos, [12000, 12000],
-      'na nova execução há apenas um PDF; sem mensagens repetidas');
-    const terceira = await executarEntregaWhatsApp(pedido, { aguardar: async () => {} });
+    assert.equal(messages.length, 2);
+    assert.ok(messages.every(x => x.text.includes('materiais.html?t=')));
+    const terceira = await executarEntregaWhatsApp(pedido);
     assert.equal(terceira.ok, true);
-    assert.equal(medias.length, 2); // worker repetido não reenvia documentos
+    assert.equal(messages.length, 2, 'worker idempotente');
+
     redis.delete('chk_wa:' + pedido);
-    redis.delete('chk_receitas_access:' + pedido); // reembolso antes do retry
-    const revogado = await executarEntregaWhatsApp(pedido, { aguardar: async () => {} });
+    redis.delete('chk_receitas_access:' + pedido); // reembolso
+    const revogado = await executarEntregaWhatsApp(pedido);
     assert.equal(revogado.ok, true);
-    assert.equal(medias.length, 2);
-  } finally { globalThis.fetch = original; restaurar(old); }
+    assert.equal(messages.length, 2);
+  } finally {
+    globalThis.fetch = previousFetch;
+    restaurar(old);
+  }
 });
 
 test('nenhum webhook de pagamento espera diretamente a Evolution na trilha de receitas', () => {

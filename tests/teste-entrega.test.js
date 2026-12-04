@@ -142,13 +142,11 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.totalPdf, 3);
     const evo = chamadas.filter((x) => x.url.includes('/message/')).map((x) => JSON.parse(x.opt.body));
-    const documentos = evo.filter((x) => x.mediatype === 'document');
-    assert.equal(documentos.length, 1);
-    assert.ok(documentos.every(x => x.media.includes('.r2.cloudflarestorage.com/') &&
-      x.media.includes('X-Amz-Signature=')), 'não enviar HTML de Vercel como arquivo');
-    assert.deepEqual(documentos.map((x) => x.fileName), ['150-almocos-fitness.pdf']);
-    assert.ok(evo.every((x) => x.number === '5511999990000'));
-    assert.ok(evo.some((x) => x.text?.includes('Nenhuma compra foi realizada')));
+    assert.equal(evo.length, 1);
+    assert.equal(evo[0].number, '5511999990000');
+    assert.match(evo[0].text, /materiais.html?t=/);
+    assert.match(evo[0].text, /TESTE DE ENTREGA/);
+    assert.equal(chamadas.filter(x => x.url.includes('/message/sendMedia/')).length, 0);
     const emails = chamadas.filter((x) => x.url === 'https://api.resend.com/emails');
     assert.equal(emails.length, 1);
     const emailBody = JSON.parse(emails[0].opt.body);
@@ -181,9 +179,11 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.equal(res.body.totalPdf, 12);
     assert.equal(res.body.plano, 'receitas_premium');
     assert.equal(res.body.bumps.length, 3);
-    const enviados = chamadas.filter((x) => x.url.includes('/message/sendMedia/')).map((x) => JSON.parse(x.opt.body));
-    assert.equal(enviados.length, 2); // um guia principal por envio, não 15 documentos
-    assert.deepEqual(enviados.map(x => x.fileName), ['150-almocos-fitness.pdf', '150-almocos-fitness.pdf']);
+    const enviados = chamadas.filter(x => x.url.includes('/message/sendText/')).map(x => JSON.parse(x.opt.body));
+    assert.equal(enviados.length, 2); // um link por pedido
+    assert.match(enviados[1].text, /12 materiais da sua compra/);
+    assert.match(enviados[1].text, /materiais.html?t=/);
+    assert.equal(chamadas.filter(x => x.url.includes('/message/sendMedia/')).length, 0);
     const emailsPremium = chamadas.filter((x) => x.url === 'https://api.resend.com/emails');
     assert.equal(emailsPremium.length, 2);
     const corpoPremium = JSON.parse(emailsPremium[1].opt.body);
@@ -200,7 +200,7 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     await handler(request('enviar', true, 'AUTORIZO_O_ENVIO_DE_TESTE'), res);
     assert.equal(res.statusCode, 409);
     assert.equal(chamadas.filter((x) => x.url === 'https://api.resend.com/emails').length, 2);
-    assert.equal(chamadas.filter((x) => x.url.includes('/message/sendMedia/')).length, 2);
+    assert.equal(chamadas.filter((x) => x.url.includes('/message/sendMedia/')).length, 0);
 
     process.env.RECEITAS_ATIVAS = '1';
     res = response();
