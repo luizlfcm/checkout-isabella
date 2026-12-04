@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#071C36">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Minha biblioteca | Pulso Saúde em Movimento</title>
+<style>
+:root{--navy:#071C36;--gold:#D6A542;--green:#168B52;--light:#FFF8EC;--line:#e1e7ec}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#f4f7f9;color:var(--navy);font:16px/1.5 system-ui,-apple-system,Segoe UI,Arial,sans-serif}
+header{background:var(--navy);padding:30px 18px 44px;color:#fff}
+.wrap{max-width:760px;margin:auto}
+.brand{font-size:12px;letter-spacing:.12em;font-weight:800;color:var(--gold)}
+h1{font-size:clamp(28px,6vw,40px);line-height:1.1;margin:12px 0}
+header p{margin:0;color:#dbe4ec;max-width:590px}
+main{padding:0 16px 42px;margin-top:-20px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:0 12px 26px #071c3610;padding:22px;margin-bottom:18px}
+h2{font-size:18px;margin:0 0 10px}
+.count{display:flex;align-items:center;gap:15px}
+.count strong{font-size:37px;line-height:1;color:var(--green)}
+p{margin:8px 0;color:#455b6d}
+#status{font-size:14px;margin-top:16px;color:#425466}
+.group{font-size:15px;color:#526679;margin:24px 0 11px;font-weight:800}
+.file{display:flex;align-items:center;gap:14px;padding:15px 0;border-bottom:1px solid var(--line)}
+.file:last-child{border-bottom:0}
+.num{display:grid;place-items:center;flex:0 0 42px;height:44px;border-radius:11px;background:var(--light);color:#815b15;font-weight:800}
+.file-text{min-width:0;flex:1}
+.file-name{display:block;font-size:15px;font-weight:750;line-height:1.35;overflow-wrap:anywhere}
+.file-type{display:block;color:#718195;font-size:12px;margin-top:3px}
+.download{display:inline-block;white-space:nowrap;background:var(--green);color:#fff;text-decoration:none;font-size:13px;font-weight:800;padding:10px 12px;border-radius:9px}
+.download:hover,.download:focus-visible{background:#0b7140}
+.steps{background:var(--light);padding:17px 18px;border-radius:12px;color:#634b20}
+.steps p{color:#634b20;margin:5px 0}
+footer{text-align:center;font-size:13px;color:#67788a;margin-top:22px}
+a:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+[hidden]{display:none!important}
+@media(max-width:530px){header{padding-bottom:40px}.panel{padding:18px 15px}.file{gap:10px}.num{flex-basis:37px;height:39px}.download{padding:10px 9px;font-size:12px}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="brand">PULSO · SAÚDE EM MOVIMENTO</div>
+  <h1>Minha biblioteca digital</h1>
+  <p>Seus materiais organizados em um só lugar. Escolha um arquivo e abra quando precisar.</p>
+</div></header>
+<main class="wrap">
+  <section class="panel" aria-labelledby="tituloBiblioteca">
+    <div class="count"><strong id="contador">—</strong><div>
+      <h2 id="tituloBiblioteca">Seus materiais</h2>
+      <p>Arquivos PDF da sua compra, inclusive os extras escolhidos.</p>
+    </div></div>
+    <p id="status" role="status" aria-live="polite">Carregando sua biblioteca…</p>
+  </section>
+  <section class="panel" id="arquivos" aria-label="Arquivos disponíveis" hidden></section>
+  <section class="panel" id="instrucoes" hidden>
+    <div class="steps"><strong>Como usar</strong>
+      <p>1. Encontre o material pelo número e nome.</p>
+      <p>2. Toque em <b>Abrir PDF</b> para visualizar ou salvar.</p>
+      <p>3. Guarde o link desta biblioteca para consultar novamente.</p>
+    </div>
+  </section>
+  <footer>Seu acesso é pessoal. Não compartilhe este link.<br>
+  Precisa de ajuda? <a href="mailto:suporte@isabellabianchi.com.br">suporte@isabellabianchi.com.br</a><br>
+  Pulso Saúde em Movimento · Isabella Bianchi e Luiz Miranda</footer>
+</main>
+<script>
+(async()=>{
+  const status=document.getElementById('status');
+  const local=document.getElementById('arquivos');
+  const token=new URLSearchParams(location.search).get('t')||'';
+  if(!token){status.textContent='Link incompleto. Abra o link recebido no WhatsApp ou no e-mail da Pulso.';return;}
+  try{
+    const response=await fetch('/api/materiais?t='+encodeURIComponent(token),{
+      headers:{'Accept':'application/json'},cache:'no-store',credentials:'same-origin'
+    });
+    if(!response.ok)throw Error(response.status===403?
+      'Seu link está inválido ou o acesso não está disponível. Contate o suporte da Pulso.':
+      'Não foi possível abrir sua biblioteca agora. Tente novamente.');
+    const dados=await response.json();
+    if(!dados.ok||!Array.isArray(dados.arquivos)||!dados.arquivos.length)throw Error('Nenhum PDF disponível para este link.');
+    document.getElementById('contador').textContent=dados.total;
+    status.textContent=dados.aviso||'Toque em um arquivo para abrir.';
+    local.hidden=false;
+    document.getElementById('instrucoes').hidden=false;
+    let ultimoGrupo='';
+    for(const arquivo of dados.arquivos){
+      if(arquivo.grupo!==ultimoGrupo){
+        ultimoGrupo=arquivo.grupo;
+        const titulo=document.createElement('h2');
+        titulo.className='group';titulo.textContent=ultimoGrupo;local.append(titulo);
+      }
+      const item=document.createElement('div');item.className='file';
+      const numero=document.createElement('span');numero.className='num';numero.textContent=arquivo.numero;
+      const conteudo=document.createElement('div');conteudo.className='file-text';
+      const nome=document.createElement('strong');nome.className='file-name';nome.textContent=arquivo.nome;
+      const tipo=document.createElement('span');tipo.className='file-type';tipo.textContent='Arquivo PDF';
+      conteudo.append(nome,tipo);
+      const link=document.createElement('a');link.className='download';
+      link.textContent='Abrir PDF';link.href=arquivo.url;link.target='_blank';link.rel='noopener noreferrer';
+      link.setAttribute('aria-label','Abrir PDF '+arquivo.numero+' — '+arquivo.nome);
+      item.append(numero,conteudo,link);local.append(item);
+    }
+  }catch(e){status.textContent=e.message;status.style.color='#a12020';}
+})();
+</script>
+</body></html>
