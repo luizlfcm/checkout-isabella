@@ -9,7 +9,7 @@ import { gerarCupomReceitas, validarCupomReceitas, aplicarCupomReceitas, precoRe
 import { prepararRecuperacaoReceitas } from '../api/_lib/email.js';
 import { agendarRecuperacao, cancelarRecuperacao } from '../api/_lib/recuperacao.js';
 import { destinoRecuperacaoWhatsApp } from '../api/_lib/fila-whatsapp.js';
-import processarEntrega from '../api/processar-entrega.js';
+import processarEntrega, { executarLembreteWhatsAppReceitas } from '../api/processar-entrega.js';
 import evento, { urlSemDadosDeCompra } from '../api/evento.js';
 import webhook from '../api/mp-webhook.js';
 
@@ -227,8 +227,63 @@ test('recuperação WhatsApp: opt-in desmarcado por padrão, mensagem única e v
   assert.doesNotMatch(html, /id="rec-wa-optin"[^>]*checked/);
   assert.match(frontend, /whatsappRecuperacaoAutorizado/);
   assert.match(agenda, /RECUPERACAO_WHATSAPP_RECEITAS === '1'/);
-  assert.match(worker, /statusSimples\(pagamento.data\) !== 'pendente'/);
+  assert.match(worker, /\['pendente', 'falhou'\]\.includes\(situacao\)/);
   assert.match(worker, /chk_rec_wa_unico/);
+});
+
+test('recuperação WhatsApp: cartão recusado recebe 1 aviso; compra aprovada recebe 0', async () => {
+  const envKeys = ['RECUPERACAO_RECEITAS','RECUPERACAO_WHATSAPP_RECEITAS','KV_REST_API_URL','KV_REST_API_TOKEN',
+    'EVOLUTION_API_URL','EVOLUTION_INSTANCE','EVOLUTION_API_KEY','MP_ACCESS_TOKEN','CHECKOUT_URL'];
+  const prev = keep(envKeys), originalFetch = globalThis.fetch;
+  const kv = new Map();
+  const idRecusado = 'ORD01PULSOTESTEREC000001', idAprovado = 'ORD01PULSOTESTEAPP000002';
+  const reg = { produto:'receitas_essencial',email:'cartao@example.com',nome:'Ana',
+    whatsapp:'5521999999999',whatsappRecuperacaoAutorizado:true,metodo:'card' };
+  kv.set('chk_order:'+idRecusado, JSON.stringify(reg));
+  kv.set('chk_order:'+idAprovado, JSON.stringify({...reg,email:'outra@example.com'}));
+  const enviados = [];
+  const ok = body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stringify(body)});
+  try {
+    Object.assign(process.env,{
+      RECUPERACAO_RECEITAS:'1',RECUPERACAO_WHATSAPP_RECEITAS:'1',
+      KV_REST_API_URL:'https://redis.example.invalid',KV_REST_API_TOKEN:'test',
+      EVOLUTION_API_URL:'https://evolution.example.invalid',EVOLUTION_INSTANCE:'pulso',
+      EVOLUTION_API_KEY:'chave-test',MP_ACCESS_TOKEN:'mercado-pago-test',
+      CHECKOUT_URL:'https://pagamento.isabellabianchi.com.br',
+    });
+    globalThis.fetch = async (url,opts={}) => {
+      const dest = String(url);
+      if(dest==='https://redis.example.invalid') {
+        const [op,key,val,...args]=JSON.parse(opts.body);
+        if(op==='GET')return ok({result:kv.get(key)??null});
+        if(op==='SET'){
+          if(args.includes('NX')&&kv.has(key))return ok({result:null});
+          kv.set(key,val);return ok({result:'OK'});
+        }
+        throw new Error('Redis inesperado: '+op);
+      }
+      if(dest.startsWith('https://api.mercadopago.com/v1/orders/')) {
+        return ok({status:dest.endsWith(idRecusado)?'rejected':'processed',
+          transactions:{payments:[{status_detail:dest.endsWith(idRecusado)?'cc_rejected':'accredited'}]}});
+      }
+      if(dest.startsWith('https://evolution.example.invalid/message/sendText/')) {
+        enviados.push(JSON.parse(opts.body));
+        return ok({key:{id:'teste'}});
+      }
+      throw new Error('Acesso inesperado: '+dest);
+    };
+    const first=await executarLembreteWhatsAppReceitas(idRecusado);
+    assert.equal(first.ok,true);
+    assert.equal(enviados.length,1);
+    assert.match(enviados[0].text,/único lembrete/);
+    assert.match(enviados[0].text,/\/receitas\/essencial/);
+    const repeat=await executarLembreteWhatsAppReceitas(idRecusado);
+    assert.equal(repeat.ok,true);
+    assert.equal(enviados.length,1,'sem segunda mensagem');
+    const approved=await executarLembreteWhatsAppReceitas(idAprovado);
+    assert.equal(approved.ok,true);
+    assert.equal(enviados.length,1,'pedido aprovado nunca gera lembrete');
+  } finally {restore(prev);globalThis.fetch=originalFetch;}
 });
 
 test('QStash: lembrete WhatsApp usa rota própria e impede POST sem JWT', async () => {
