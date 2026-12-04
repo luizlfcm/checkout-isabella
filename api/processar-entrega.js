@@ -52,7 +52,8 @@ export async function executarLembreteWhatsAppReceitas(id) {
   const reg = JSON.parse(raw);
   if (!ehReceitas(reg.produto) || reg.whatsappRecuperacaoAutorizado !== true) return { ok: true, motivo: 'sem autorização' };
   if (await cmd(['GET', 'chk_paid:' + id])) return { ok: true, motivo: 'já pago' };
-  if (await cmd(['GET', chaveCompradorReceitas(reg.produto, reg.email)])) return { ok: true, motivo: 'cliente já comprou' };
+  if (await cmd(['GET', chaveCompradorReceitas('receitas_essencial', reg.email)])) return { ok: true, motivo: 'cliente já comprou' };
+  if (await cmd(['GET', chaveCompradorReceitas('receitas_premium', reg.email)])) return { ok: true, motivo: 'cliente já comprou' };
   if (await cmd(['GET', chaveParar(reg.email)])) return { ok: true, motivo: 'lembretes cancelados' };
   const pagamento = await mpFetch('/v1/orders/' + encodeURIComponent(id));
   if (!pagamento.ok) return { ok: false, motivo: 'não foi possível verificar o pagamento' };
