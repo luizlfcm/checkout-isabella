@@ -261,13 +261,15 @@ test('webhook com assinatura inválida é recusado por padrão', async () => {
 test('os dois planos compartilham a copy de entrega imediata e a garantia destacada', () => {
   const html = readFileSync(new URL('../receitas.html', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../receitas.css', import.meta.url), 'utf8');
-  assert.match(html, /imediatamente após a confirmação do pagamento/g);
+  assert.match(html, /Envio imediato após aprovação:/g);
   assert.match(html, /WhatsApp e e-mail/g);
+  assert.match(html, /Acesso vitalício aos PDFs/g);
   assert.match(html, /Garantia de 7 dias/g);
-  assert.match(html, /Pagamento único, sem mensalidades/g);
-  assert.match(html, /summary-guarantee/);
-  assert.match(css, /\.purchase-guarantee\{/);
-  assert.match(css, /\.summary-guarantee\{/);
+  assert.match(html, /Pagamento único/g);
+  assert.match(html, /summary-benefits/);
+  assert.match(css, /\.purchase-benefits,/);
+  assert.match(css, /\.summary-benefits/);
+  assert.match(css, /\.benefit-guarantee/);
 });
 
 test('rotas novas mantêm /firme e layout informa corretamente o recebedor do Pix', () => {
