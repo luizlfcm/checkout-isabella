@@ -169,7 +169,7 @@ test('worker recusa chamada sem assinatura e reenvia apenas o PDF pendente', asy
       const body = JSON.parse(opt.body);
       if (String(url).includes('/sendMedia/')) {
         medias.push(body);
-        if (body.fileName === 'guia-de-substituicoes.pdf' && falharUma) {
+        if (body.fileName === '150-almocos-fitness.pdf' && falharUma) {
           falharUma = false; return { ok: false, status: 503 };
         }
       } else if (String(url).includes('/sendText/')) {
@@ -188,26 +188,27 @@ test('worker recusa chamada sem assinatura e reenvia apenas o PDF pendente', asy
 
     const primeira = await executarEntregaWhatsApp(pedido, { aguardar: async ms => { intervalos.push(ms); } });
     assert.equal(primeira.ok, false);
-    assert.equal(medias.length, 3);
+    assert.equal(medias.length, 1);
+    assert.equal(medias[0].fileName, '150-almocos-fitness.pdf');
     assert.equal(redis.has('chk_wa:' + pedido), false);
-    assert.ok(mensagens.some((m) => m.text.includes('não puderam ser anexados')));
-    assert.deepEqual(intervalos, [3000, 3000, 3000, 3000],
-      'pausa antes de cada documento após a abertura e antes do texto fallback');
+    assert.ok(mensagens.some((m) => m.text.includes('Não conseguimos anexar')));
+    assert.deepEqual(intervalos, [12000, 12000],
+      'pausas apenas entre abertura, guia principal e mensagem de contingência');
 
     const segunda = await executarEntregaWhatsApp(pedido, { aguardar: async ms => { intervalos.push(ms); } });
     assert.equal(segunda.ok, true);
-    assert.equal(medias.length, 4); // apenas o arquivo que falhou é repetido
+    assert.equal(medias.length, 2); // apenas o guia principal que falhou é repetido
     assert.equal(redis.get('chk_wa:' + pedido), '1');
-    assert.deepEqual(intervalos, [3000, 3000, 3000, 3000, 3000],
-      'pausa entre documento recuperado e mensagem final');
+    assert.deepEqual(intervalos, [12000, 12000],
+      'na nova execução há apenas um PDF; sem mensagens repetidas');
     const terceira = await executarEntregaWhatsApp(pedido, { aguardar: async () => {} });
     assert.equal(terceira.ok, true);
-    assert.equal(medias.length, 4); // worker repetido não reenvia documentos
+    assert.equal(medias.length, 2); // worker repetido não reenvia documentos
     redis.delete('chk_wa:' + pedido);
     redis.delete('chk_receitas_access:' + pedido); // reembolso antes do retry
     const revogado = await executarEntregaWhatsApp(pedido, { aguardar: async () => {} });
     assert.equal(revogado.ok, true);
-    assert.equal(medias.length, 4);
+    assert.equal(medias.length, 2);
   } finally { globalThis.fetch = original; restaurar(old); }
 });
 

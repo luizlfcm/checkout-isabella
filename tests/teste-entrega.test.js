@@ -143,12 +143,10 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.equal(res.body.totalPdf, 3);
     const evo = chamadas.filter((x) => x.url.includes('/message/')).map((x) => JSON.parse(x.opt.body));
     const documentos = evo.filter((x) => x.mediatype === 'document');
-    assert.equal(documentos.length, 3);
+    assert.equal(documentos.length, 1);
     assert.ok(documentos.every(x => x.media.includes('.r2.cloudflarestorage.com/') &&
       x.media.includes('X-Amz-Signature=')), 'não enviar HTML de Vercel como arquivo');
-    assert.deepEqual(documentos.map((x) => x.fileName), [
-      '150-almocos-fitness.pdf', 'guia-de-substituicoes.pdf', 'lista-de-compras-inteligente.pdf',
-    ]);
+    assert.deepEqual(documentos.map((x) => x.fileName), ['150-almocos-fitness.pdf']);
     assert.ok(evo.every((x) => x.number === '5511999990000'));
     assert.ok(evo.some((x) => x.text?.includes('Nenhuma compra foi realizada')));
     const emails = chamadas.filter((x) => x.url === 'https://api.resend.com/emails');
@@ -184,19 +182,14 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.equal(res.body.plano, 'receitas_premium');
     assert.equal(res.body.bumps.length, 3);
     const enviados = chamadas.filter((x) => x.url.includes('/message/sendMedia/')).map((x) => JSON.parse(x.opt.body));
-    assert.equal(enviados.length, 15); // 3 Essential + 12 Premium e bumps
-    assert.deepEqual(enviados.slice(3).map((x) => x.fileName), [
-      '150-almocos-fitness.pdf', 'guia-de-substituicoes.pdf', 'lista-de-compras-inteligente.pdf',
-      'planner-semanal.pdf', '30-dias-marmitas-praticas.pdf', 'planner-marmitas.pdf',
-      'listas-compras-marmitas.pdf', '15-lanches-saudaveis-e-economicos.pdf',
-      '60-receitas-air-fryer.pdf', '60-sobremesas-fitness.pdf',
-      'fibermaxxing-30-dias.pdf', 'fibermaxxing-checklists.pdf',
-    ]);
+    assert.equal(enviados.length, 2); // um guia principal por envio, não 15 documentos
+    assert.deepEqual(enviados.map(x => x.fileName), ['150-almocos-fitness.pdf', '150-almocos-fitness.pdf']);
     const emailsPremium = chamadas.filter((x) => x.url === 'https://api.resend.com/emails');
     assert.equal(emailsPremium.length, 2);
     const corpoPremium = JSON.parse(emailsPremium[1].opt.body);
     assert.match(corpoPremium.subject, /Premium/);
     assert.equal((corpoPremium.html.match(/ABRIR E BAIXAR PDF/g) || []).length, 12);
+    assert.match(corpoPremium.html, /Todos os 12 materiais da sua seleção/);
     assert.match(corpoPremium.html, /Fibermaxxing/);
     assert.match(corpoPremium.html, /Pulso Saúde em Movimento/);
     assert.match(corpoPremium.html, /Equipe Pulso · Isabella Bianchi e Luiz Miranda/);
@@ -207,7 +200,7 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     await handler(request('enviar', true, 'AUTORIZO_O_ENVIO_DE_TESTE'), res);
     assert.equal(res.statusCode, 409);
     assert.equal(chamadas.filter((x) => x.url === 'https://api.resend.com/emails').length, 2);
-    assert.equal(chamadas.filter((x) => x.url.includes('/message/sendMedia/')).length, 15);
+    assert.equal(chamadas.filter((x) => x.url.includes('/message/sendMedia/')).length, 2);
 
     process.env.RECEITAS_ATIVAS = '1';
     res = response();

@@ -63,7 +63,7 @@ test('os 12 PDFs reais do R2 privado têm chave padrão e permitem override pont
   } finally { restore(old); }
 });
 
-test('WhatsApp anuncia anexos reais e links de e-mail, com URL autenticada terminando em PDF', () => {
+test('WhatsApp explica guia principal e acesso completo por e-mail, sem prometer vários anexos', () => {
   const old = keep(['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL', 'R2_KEY_RECEITAS_150']);
   try {
     process.env.RECEITAS_DOWNLOAD_SECRET = 'abcdef0123456789abcdef0123456789abcdef';
@@ -76,13 +76,15 @@ test('WhatsApp anuncia anexos reais e links de e-mail, com URL autenticada termi
     assert.match(basico, /Isabella Bianchi · Nutricionista/);
     assert.match(basico, /Luiz Miranda · Treinador Esportivo/);
     assert.match(basico, /@pulsosaudeemmovimento/);
-    assert.match(basico, /3 arquivos PDF.*WhatsApp/);
-    assert.match(basico, /como documentos separados/);
-    assert.match(basico, /e-mail com seus links pessoais de download/);
-    assert.match(basico, /No seu e-mail:/);
+    assert.match(basico, /3 materiais digitais/);
+    assert.match(basico, /apenas o PDF do .guia principal/);
+    assert.match(basico, /No e-mail informado na compra/);
+    assert.match(basico, /ABRIR E BAIXAR PDF/);
+    assert.match(basico, /Spam e Promoções/);
     const premium = mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_premium', bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'] }, pedido);
-    assert.match(premium, /12 arquivos PDF.*WhatsApp/);
-    assert.match(premium, /links pessoais/);
+    assert.match(premium, /12 materiais digitais/);
+    assert.match(premium, /incluindo os extras adquiridos/);
+    assert.doesNotMatch(premium, /arquivos PDF.*aqui no WhatsApp/);
     const homologacao = mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_premium', testeEntrega: true }, pedido);
     assert.match(homologacao, /TESTE DE ENTREGA/);
     assert.match(homologacao, /Nenhuma compra foi realizada/);
@@ -161,7 +163,7 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
       }
       const corpo = JSON.parse(options.body);
       chamadas.push({ rota: String(url).includes('/sendMedia/') ? 'media' : 'text', ...corpo });
-      if (String(url).includes('/sendMedia/') && corpo.fileName === 'substituicoes.pdf' && falharUmaVez) {
+      if (String(url).includes('/sendMedia/') && corpo.fileName === 'receitas150.pdf' && falharUmaVez) {
         falharUmaVez = false;
         return { ok: false, status: 503 };
       }
@@ -171,20 +173,25 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
     const pedido = 'ORD01HRYFWNYRE1MR1E60MW3X0T2P';
     const primeira = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
     assert.equal(primeira.enviado, false);
-    assert.equal(chamadas.filter((x) => x.rota === 'media').length, 12);
+    assert.equal(chamadas.filter((x) => x.rota === 'media').length, 1);
+    assert.ok(chamadas.filter(x => x.rota === 'media').every(x => x.fileName === 'receitas150.pdf'));
     assert.ok(chamadas.filter(x => x.rota === 'media').every(x =>
       x.media.startsWith('https://' + 'a'.repeat(32) + '.r2.cloudflarestorage.com/') &&
       x.media.includes('X-Amz-Signature=') && !x.media.includes('pagamento.exemplo.com.br')),
       'Evolution deve receber URL direta assinada do R2, nunca URL protegida Vercel');
-    assert.deepEqual(pausas, Array(13).fill(3000)); // Abertura, PDFs e fallback têm pausas.
+    assert.deepEqual(pausas, [12000, 12000]); // Texto, guia principal (falha) e aviso de contingência.
     assert.ok(chamadas.filter((x) => x.rota === 'media').every((x) => x.mediatype === 'document' && x.mimetype === 'application/pdf' && /\.pdf\?X-Amz-Algorithm=/.test(x.media)));
-    assert.ok(chamadas.some((x) => x.rota === 'text' && x.text.includes('não puderam ser anexados')));
+    assert.ok(chamadas.some((x) => x.rota === 'text' && x.text.includes('Não conseguimos anexar')));
     const segunda = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
     assert.equal(segunda.enviado, true);
-    assert.equal(chamadas.filter((x) => x.rota === 'media').length, 13); // 12 iniciais + 1 pendente, sem duplicar 11 arquivos
-    assert.deepEqual(pausas, Array(14).fill(3000)); // Pausa entre PDF recuperado e mensagem final.
+    assert.equal(chamadas.filter((x) => x.rota === 'media').length, 2); // apenas guia principal é reprocessado
+    assert.deepEqual(pausas, [12000, 12000]); // Retry sem texto duplicado não cria espera artificial.
     assert.equal(chamadas.filter((x) => x.rota === 'text' && x.text.includes('Pagamento confirmado')).length, 1);
-    assert.equal(chamadas.filter((x) => x.rota === 'text' && x.text.includes('Entrega concluída')).length, 1);
+    assert.equal(chamadas.filter((x) => x.rota === 'text' && x.text.includes('Entrega concluída')).length, 0);
+    assert.equal(chamadas.filter(x => x.rota === 'text').length, 2); // abertura + contingência, não terceira mensagem comercial
+    const terceira = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
+    assert.equal(terceira.enviado, true);
+    assert.equal(chamadas.filter(x => x.rota === 'media').length, 2);
   } finally { globalThis.fetch = oldFetch; restore(oldEnv); }
 });
 
