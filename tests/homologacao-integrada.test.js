@@ -1,6 +1,6 @@
 // Homologação integrada, 100% offline: nenhum serviço externo é chamado.
 // Um webhook Order assinado aprova o pedido; Redis concede acesso, Resend prepara
-// links privados, QStash agenda o worker e Evolution recebe apenas o guia principal.
+// links privados, QStash agenda o worker e Evolution recebe todos os PDFs comprados.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
@@ -59,7 +59,7 @@ function assinaturaFila(destino) {
 }
 const json = (value) => ({ ok: true, status: 200, json: async () => value });
 
-test('webhook Order assinado -> Redis -> Resend 12 PDFs -> QStash -> 1 guia Evolution, sem duplicação', async () => {
+test('webhook Order assinado -> Redis -> Resend 12 links -> QStash -> 12 PDFs Evolution sem duplicação', async () => {
   const originalFetch = globalThis.fetch;
   const envValues = {
     RECEITAS_ATIVAS: '0',
@@ -176,13 +176,14 @@ test('webhook Order assinado -> Redis -> Resend 12 PDFs -> QStash -> 1 guia Evol
     assert.equal(queue[0].headers['Upstash-Forward-x-vercel-protection-bypass'], 'bypass-da-vercel-apenas-mock');
     assert.equal(queue[0].headers['Upstash-Redact-Fields'], 'header[x-vercel-protection-bypass]');
 
-    // Sem pausas, porque o WhatsApp recebe apenas uma mensagem com um link.
+    // Pausas injetadas: verifica 7s entre os 12 PDFs sem aguardar tempo real.
     const pausas = [];
     const primeiraEntrega = await executarEntregaWhatsApp(ID, {
       aguardar: async ms => { pausas.push(ms); },
     });
     assert.equal(primeiraEntrega.ok, true);
-    assert.deepEqual(pausas, [], 'apenas um envio de WhatsApp');
+    assert.equal(pausas.length, 11);
+    assert.ok(pausas.every(ms => ms === 7000));
     // Endpoint real deve validar JWT também quando a entrega já estiver concluída.
     const w = resposta();
     await worker({ method: 'POST', query: { pedido: ID },
@@ -190,11 +191,13 @@ test('webhook Order assinado -> Redis -> Resend 12 PDFs -> QStash -> 1 guia Evol
     assert.equal(w.code, 200);
     assert.equal(w.body.ok, true);
     assert.equal(redis.get('chk_wa:' + ID), '1');
-    assert.equal(media.length, 0, 'não envia nenhum PDF como anexo');
-    assert.equal(texts.length, 1, 'somente um WhatsApp com o link completo');
-    assert.match(texts[0].text, /12 materiais da sua compra/);
-    assert.match(texts[0].text, /materiais\.html\?t=/);
-    assert.match(texts[0].text, /01 a 12/);
+    assert.equal(media.length, 12, 'envia exatamente 12 PDFs como documentos');
+    assert.equal(texts.length, 2, 'mensagem inicial e confirmação final');
+    assert.match(texts[0].text, /12 arquivos PDF diretamente neste WhatsApp/);
+    assert.ok(media.every(m => m.mediatype === 'document' && m.mimetype === 'application/pdf'));
+    assert.ok(media.every(m => new URL(m.media).hostname.endsWith('.r2.cloudflarestorage.com')));
+    assert.ok(media.every(m => new URL(m.media).pathname.endsWith('.pdf')));
+    assert.ok(media.every(m => new URL(m.media).searchParams.has('X-Amz-Signature')));
 
 
     const outraNotificacao = resposta();
@@ -206,8 +209,8 @@ test('webhook Order assinado -> Redis -> Resend 12 PDFs -> QStash -> 1 guia Evol
     await worker({ method: 'POST', query: { pedido: ID },
       headers: { 'upstash-signature': assinaturaFila(destino) } }, workerRepetido);
     assert.equal(workerRepetido.code, 200);
-    assert.equal(media.length, 0, 'worker repetido não envia PDFs');
-    assert.equal(texts.length, 1, 'worker repetido não reenvia mensagens');
+    assert.equal(media.length, 12, 'worker repetido não reenvia PDFs');
+    assert.equal(texts.length, 2, 'worker repetido não reenvia mensagens');
   } finally {
     globalThis.fetch = originalFetch;
     for (const [key, value] of Object.entries(saved)) {
