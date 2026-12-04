@@ -129,15 +129,6 @@ export function precoTeste() {
 }
 export const precoItem = (p) => (precoTeste() ? precoTeste() / 100 : p);
 
-// Compra real de homologação somente do Premium Isabella na Production.
-// A chave temporária não altera o checkout FIRME nem os preços oficiais salvos.
-export function precoReceitasHomologacao(produtoId, p, ehBump = false) {
-  if (process.env.VERCEL_ENV === 'production' &&
-      process.env.HOMOLOGACAO_COMPRA_REAL === '1' &&
-      produtoId === 'receitas_premium') return 0.01;
-  return precoItem(p);
-}
-
 
 // Variáveis de ambiente do pixel/CAPI: META_PIXEL_ID_FIRME etc.
 export const envId = (id) => String(PRODUTOS[id]?.pixelDe || id).toUpperCase();
@@ -168,11 +159,11 @@ export function calcular(produtoId, bumpIds = [], saida = false, avulsoId = '', 
     return true;
   });
   const flags = [p.flag, ...escolhidos.map((b) => b.flag)];
-  const base = Math.round(precoReceitasHomologacao(produtoId, p.preco) * 100);
-  const centavos = base + escolhidos.reduce((s, b) => s + Math.round(precoReceitasHomologacao(produtoId, b.preco, true) * 100), 0);
+  const base = Math.round(precoItem(p.preco) * 100);
+  const centavos = base + escolhidos.reduce((s, b) => s + Math.round(precoItem(b.preco) * 100), 0);
   const itens = [
     { produto_id: p.hotmartId, nome: p.nome, valor: base / 100 },
-    ...escolhidos.map((b) => ({ produto_id: b.hotmartId, nome: b.nome, valor: Math.round(precoReceitasHomologacao(produtoId, b.preco, true) * 100) / 100 })),
+    ...escolhidos.map((b) => ({ produto_id: b.hotmartId, nome: b.nome, valor: Math.round(precoItem(b.preco) * 100) / 100 })),
   ];
   return { produto: p, saida: false, itens, flags, centavos, valor: (centavos / 100).toFixed(2), bumps: escolhidos.map((b) => b.id), escolhidos };
 }
