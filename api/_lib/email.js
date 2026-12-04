@@ -264,7 +264,7 @@ export function prepararRecuperacaoReceitas(reg, tipo, { cupom = '', expiraEm = 
     assunto = reg.metodo === 'card' ? 'Podemos ajudar com seu pagamento? · Pulso' : 'Seu pedido ainda pode ser concluído · Pulso';
     cabecalho = 'Podemos ajudar?';
     corpo = reg.metodo === 'card'
-      ? 'Parece que o pagamento pelo cartão não foi aprovado. Você pode tentar novamente ou escolher Pix, sem refazer toda a seleção.'
+      ? 'Parece que o pagamento pelo cartão não foi aprovado. Você pode voltar ao checkout, tentar novamente ou escolher Pix.'
       : 'Você gerou o Pix, mas o pagamento ainda não foi confirmado. Se teve algum imprevisto, pode voltar ao checkout para concluir seu pedido.';
     curto = 'Seu pedido ainda está pendente. Se quiser concluir, acesse o link.';
     acao = 'RETOMAR MEU PEDIDO';
@@ -272,7 +272,9 @@ export function prepararRecuperacaoReceitas(reg, tipo, { cupom = '', expiraEm = 
     assunto = 'Cansou de repetir o almoço e a janta? · Pulso';
     cabecalho = 'Mais variedade, menos indecisão';
     corpo = 'Não sabe o que preparar ou acaba repetindo as mesmas refeições? O ' + titulo +
-      ' reúne receitas para almoço e jantar e materiais de apoio para facilitar suas escolhas. Se o Pix anterior expirou, você pode gerar outro pelo botão.';
+      ' reúne receitas para almoço e jantar e materiais de apoio para facilitar suas escolhas. ' +
+      (reg.metodo === 'card' ? 'Se o cartão não funcionar, você também pode pagar por Pix.' :
+        'Se o Pix anterior expirou, você pode gerar outro pelo botão.');
     curto = 'Mais ideias para almoço e jantar, com materiais de apoio e receitas para variar a rotina.';
     acao = 'VER OS MATERIAIS';
   } else {
