@@ -7,6 +7,8 @@ import pagar from '../api/pagar.js';
 import { limiteParcelas } from '../api/_lib/parcelamento.js';
 import { gerarCupomReceitas, validarCupomReceitas, aplicarCupomReceitas, precoRecuperado } from '../api/_lib/desconto-recuperacao.js';
 import { prepararRecuperacaoReceitas } from '../api/_lib/email.js';
+import { destinoRecuperacaoWhatsApp } from '../api/_lib/fila-whatsapp.js';
+import processarEntrega from '../api/processar-entrega.js';
 import webhook from '../api/mp-webhook.js';
 
 const keep = (keys) => Object.fromEntries(keys.map((k) => [k, process.env[k]]));
@@ -75,6 +77,19 @@ test('recuperação WhatsApp: opt-in desmarcado por padrão, mensagem única e v
   assert.match(agenda, /RECUPERACAO_WHATSAPP_RECEITAS === '1'/);
   assert.match(worker, /statusSimples\(pagamento.data\) !== 'pendente'/);
   assert.match(worker, /chk_rec_wa_unico/);
+});
+
+test('QStash: lembrete WhatsApp usa rota própria e impede POST sem JWT', async () => {
+  const old = keep(['CHECKOUT_URL']);
+  try {
+    process.env.CHECKOUT_URL = 'https://pagamento.isabellabianchi.com.br';
+    const id = 'ORD01ABCDEF1234567890123456';
+    assert.equal(destinoRecuperacaoWhatsApp(id), 'https://pagamento.isabellabianchi.com.br/api/processar-entrega/' + id + '/recuperacao');
+    let status = 0;
+    const res = { setHeader() {}, status(n) { status=n; return this; }, json() { return this; } };
+    await processarEntrega({ method:'POST',query:{pedido:id,recuperacao:'1'},headers:{} }, res);
+    assert.equal(status,401);
+  } finally { restore(old); }
 });
 
 test('parcelamento das receitas até 3x respeita limite próprio sem mudar FIRME', () => {
