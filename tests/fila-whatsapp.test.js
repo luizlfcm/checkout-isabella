@@ -115,7 +115,7 @@ test('agendamento QStash é persistido no Redis e não publica duplicado em webh
     assert.equal(publicados[1].headers['Upstash-Redact-Fields'], undefined);
     redis.set('chk_wa:' + pedido, '1');
     assert.equal((await enfileirarWhatsApp(pedido)).concluido, true);
-    assert.equal(publicados.length, 1);
+    assert.equal(publicados.length, 2); // Preview e Production simulados, sem duplicar conclusão
   } finally { globalThis.fetch = original; restaurar(old); }
 });
 
