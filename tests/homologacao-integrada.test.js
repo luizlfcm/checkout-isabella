@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
 import webhook from '../api/mp-webhook.js';
-import worker from '../api/processar-entrega.js';
+import worker, { executarEntregaWhatsApp } from '../api/processar-entrega.js';
 import { salvarRegistro } from '../api/_lib/pedido.js';
 import { arquivosDaCompra } from '../api/_lib/receitas.js';
 import { destinoWhatsApp } from '../api/_lib/fila-whatsapp.js';
@@ -170,7 +170,15 @@ test('webhook Order assinado -> Redis -> Resend -> QStash -> 12 PDFs Evolution, 
     assert.equal(queue[0].headers['Upstash-Forward-x-vercel-protection-bypass'], 'bypass-da-vercel-apenas-mock');
     assert.equal(queue[0].headers['Upstash-Redact-Fields'], 'header[x-vercel-protection-bypass]');
 
-    // Uma fila com JWT legítimo executa 12 envios. A Evolution é 100% mockada.
+    // Simula as pausas sem espera real: confirma as 13 pausas entre 14 mensagens
+    // (texto inicial + 12 documentos + texto final).
+    const pausas = [];
+    const primeiraEntrega = await executarEntregaWhatsApp(ID, {
+      aguardar: async ms => { pausas.push(ms); },
+    });
+    assert.equal(primeiraEntrega.ok, true);
+    assert.deepEqual(pausas, Array(13).fill(3000));
+    // Endpoint real deve validar JWT também quando a entrega já estiver concluída.
     const w = resposta();
     await worker({ method: 'POST', query: { pedido: ID },
       headers: { 'upstash-signature': assinaturaFila(destino) } }, w);

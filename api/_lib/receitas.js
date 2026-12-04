@@ -180,9 +180,10 @@ export function mensagemWhatsAppReceitas(reg, orderId) {
 
 const chaveWhatsApp = (id, parte) => `chk_wa_receitas:${id}:${parte}`;
 const prazoRegistro = String(60 * 60 * 24 * 90);
-// Evita disparar vários anexos consecutivos sem intervalo. Pausa limitada para
-// não alongar demais a execução de pagamentos/webhooks na Vercel.
-const intervaloEntrePdfsMs = 1500;
+// Espaça cada mensagem enviada nesta execução: abertura, PDFs, fallback e encerramento.
+// Limite de 3 s para caber no worker QStash (Vercel maxDuration 300 s).
+// Reprocessamentos pulam arquivos já entregues, sem pausas desnecessárias.
+const intervaloEntreMensagensMs = 3000;
 const aguardarEnvio = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function postarEvolution(host, instance, key, rota, corpo) {
@@ -214,17 +215,23 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
   if (documentos.some((a) => !a.url)) return { enviado: false, motivo: 'documentos privados não configurados' };
 
   try {
+    let jaTentouEnviar = false;
+    async function enviarComIntervalo(rota, corpo) {
+      if (jaTentouEnviar) await aguardar(intervaloEntreMensagensMs);
+      jaTentouEnviar = true;
+      return postarEvolution(host, instance, key, rota, corpo);
+    }
+
     // Um marcador por etapa: se houver timeout/reprocessamento, não reenvia os PDFs aceitos.
     const introKey = chaveWhatsApp(orderId, 'intro');
     if (!(await cmd(['GET', introKey]))) {
-      if (!(await postarEvolution(host, instance, key, 'sendText', { number: num, text: texto }))) {
+      if (!(await enviarComIntervalo('sendText', { number: num, text: texto }))) {
         return { enviado: false, motivo: 'WhatsApp não aceitou mensagem inicial' };
       }
       await cmd(['SET', introKey, '1', 'EX', prazoRegistro]);
     }
 
     const falhas = [];
-    let tentativasDeAnexo = 0;
     for (const doc of documentos) {
       const arquivoKey = chaveWhatsApp(orderId, doc.slug);
       if (await cmd(['GET', arquivoKey])) continue;
@@ -233,11 +240,8 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
         if (acessoAtivo && !(await acessoAtivo(doc.slug))) {
           return { enviado: false, motivo: 'acesso revogado durante a entrega' };
         }
-        // Só espera entre anexos efetivamente tentados nesta execução. Em um
-        // reenvio, não atrasa por documentos já aceitos e não os duplica.
-        if (tentativasDeAnexo > 0) await aguardar(intervaloEntrePdfsMs);
-        tentativasDeAnexo++;
-        const aceito = await postarEvolution(host, instance, key, 'sendMedia', {
+        // A pausa é compartilhada com textos para não enviar várias mensagens em sequência.
+        const aceito = await enviarComIntervalo('sendMedia', {
           number: num,
           mediatype: 'document',
           mimetype: 'application/pdf',
@@ -259,7 +263,7 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
       if (!(await cmd(['GET', fallbackKey]))) {
         const links = falhas.map((a) => `• *${a.nome}*\n${linkArquivo(orderId, a.slug)}`);
         const aviso = `Alguns documentos não puderam ser anexados agora. Você pode baixar esses PDFs com segurança pelos links abaixo:\n\n${links.join('\n\n')}\n\nOs mesmos acessos estão no seu e-mail. Se precisar de ajuda, escreva para suporte@isabellabianchi.com.br.\n\n*Pulso Saúde em Movimento* · Isabella Bianchi e Luiz Miranda 💚`;
-        if (await postarEvolution(host, instance, key, 'sendText', { number: num, text: aviso })) {
+        if (await enviarComIntervalo('sendText', { number: num, text: aviso })) {
           await cmd(['SET', fallbackKey, '1', 'EX', prazoRegistro]);
         }
       }
@@ -271,7 +275,7 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
       const recado = reg.testeEntrega === true
         ? `✅ *Teste concluído!* A Evolution aceitou o envio dos ${documentos.length} PDFs. Confira se todos chegaram e abrem corretamente no celular. Nenhuma cobrança foi realizada.\n\n*Pulso Saúde em Movimento* · Isabella Bianchi e Luiz Miranda 💚`
         : `🎉 *Entrega concluída!*\n\nSeus ${documentos.length} PDFs foram enviados acima. Agora é só salvar os materiais e escolher por onde começar!\n\n📧 *Dica:* guarde o e-mail com seus links pessoais para baixar novamente quando precisar.\n\n*Pulso Saúde em Movimento*\n_Isabella Bianchi e Luiz Miranda_ 💚`;
-      if (!(await postarEvolution(host, instance, key, 'sendText', { number: num, text: recado }))) {
+      if (!(await enviarComIntervalo('sendText', { number: num, text: recado }))) {
         return { enviado: false, motivo: 'mensagem final pendente' };
       }
       await cmd(['SET', finalKey, '1', 'EX', prazoRegistro]);

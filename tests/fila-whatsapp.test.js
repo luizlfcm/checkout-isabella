@@ -125,6 +125,7 @@ test('worker recusa chamada sem assinatura e reenvia apenas o PDF pendente', asy
   const redis = new Map();
   const medias = [];
   const mensagens = [];
+  const intervalos = [];
   let falharUma = true;
   try {
     Object.assign(process.env, {
@@ -178,16 +179,20 @@ test('worker recusa chamada sem assinatura e reenvia apenas o PDF pendente', asy
     assert.equal(status, 401);
     assert.equal(medias.length, 0);
 
-    const primeira = await executarEntregaWhatsApp(pedido, { aguardar: async () => {} });
+    const primeira = await executarEntregaWhatsApp(pedido, { aguardar: async ms => { intervalos.push(ms); } });
     assert.equal(primeira.ok, false);
     assert.equal(medias.length, 3);
     assert.equal(redis.has('chk_wa:' + pedido), false);
     assert.ok(mensagens.some((m) => m.text.includes('não puderam ser anexados')));
+    assert.deepEqual(intervalos, [3000, 3000, 3000, 3000],
+      'pausa antes de cada documento após a abertura e antes do texto fallback');
 
-    const segunda = await executarEntregaWhatsApp(pedido, { aguardar: async () => {} });
+    const segunda = await executarEntregaWhatsApp(pedido, { aguardar: async ms => { intervalos.push(ms); } });
     assert.equal(segunda.ok, true);
     assert.equal(medias.length, 4); // apenas o arquivo que falhou é repetido
     assert.equal(redis.get('chk_wa:' + pedido), '1');
+    assert.deepEqual(intervalos, [3000, 3000, 3000, 3000, 3000],
+      'pausa entre documento recuperado e mensagem final');
     const terceira = await executarEntregaWhatsApp(pedido, { aguardar: async () => {} });
     assert.equal(terceira.ok, true);
     assert.equal(medias.length, 4); // worker repetido não reenvia documentos
