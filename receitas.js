@@ -12,7 +12,7 @@
   const offerStorageKey = 'pulso_recuperacao:' + location.pathname;
   let savedOffer = null;
   try {
-    const fromPV = new URL(document.referrer).hostname === 'receitas.isabellabianchi.com.br';
+    const fromPV = document.referrer && new URL(document.referrer).hostname === 'receitas.isabellabianchi.com.br';
     if (query.get('cupom') && query.get('email')) {
       savedOffer = { cupom: query.get('cupom'), email: query.get('email'), salvoEm: Date.now() };
       sessionStorage.setItem(offerStorageKey, JSON.stringify(savedOffer));
