@@ -53,7 +53,7 @@ test('order bumps mostram benefícios objetivos e CTAs específicos sem alterar 
   assert.match(js, /b\.cta/);
 });
 
-test('preços são fixados no servidor e não no navegador', () {
+test('preços são fixados no servidor e não no navegador', () => {
   assert.equal(PRODUTOS.receitas_essencial.preco, 19.99);
   assert.equal(PRODUTOS.receitas_premium.preco, 29.90);
   assert.equal(calcular('receitas_essencial', []).centavos, 1999);
