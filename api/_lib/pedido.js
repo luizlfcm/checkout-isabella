@@ -9,6 +9,7 @@ import { PRODUTOS, calcular, envId, metaPixelId } from './produtos.js';
 import { notificarDashboard, notificarStatus } from './dashboard.js';
 import { enviarEntrega, enviarReembolso } from './email.js';
 import { cancelarRecuperacao } from './recuperacao.js';
+import { chaveCompradorReceitas } from './desconto-recuperacao.js';
 import { ehReceitas, definirAcessoReceitas } from './receitas.js';
 import { enfileirarWhatsApp } from './fila-whatsapp.js';
 
@@ -150,6 +151,10 @@ export async function processarPedido(orderId) {
     if (primeira && (!reg.avulso || process.env.CAPI_AVULSOS === '1')) await capiPurchase(reg, orderId);
     // Recuperação de vendas: cancela lembretes pendentes e registra se esta venda foi recuperada.
     if (primeira) {
+      if (ehReceitas(reg.produto)) {
+        // Impede recuperação tardia, novas sequências e reuso do cupom após compra.
+        await cmd(['SET', chaveCompradorReceitas(reg.produto, reg.email), '1', 'EX', String(60 * 60 * 24 * 90)]);
+      }
       const rc = await cancelarRecuperacao(reg.produto, reg.email, reg.avulso);
       if (rc.recuperada) await cmd(['SET', `chk_recup:${orderId}`, '1', 'EX', String(60 * 60 * 24 * 90)]).catch(() => {});
     }
