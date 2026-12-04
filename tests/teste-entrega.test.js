@@ -221,3 +221,69 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     }
   }
 });
+
+
+test('e-mail isolado exige Preview, não cria cobrança e nunca chama WhatsApp', async () => {
+  const envKeys = [
+    'VERCEL_ENV','MP_MODO_TESTE','TESTE_ENTREGA_ATIVO','RECEITAS_ATIVAS','TESTE_ENTREGA_SECRET',
+    'TESTE_ENTREGA_EMAIL','TESTE_ENTREGA_WHATSAPP','KV_REST_API_URL','KV_REST_API_TOKEN',
+    'RESEND_API_KEY','CHECKOUT_URL','R2_ACCOUNT_ID','R2_BUCKET','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY',
+    'RECEITAS_DOWNLOAD_SECRET','EMAIL_FROM',
+  ];
+  const before = Object.fromEntries(envKeys.map(k => [k, process.env[k]]));
+  const previousFetch = globalThis.fetch;
+  const sent = [];
+  const cache = new Map();
+  try {
+    Object.assign(process.env,{
+      VERCEL_ENV:'preview',MP_MODO_TESTE:'1',RECEITAS_ATIVAS:'0',TESTE_ENTREGA_ATIVO:'1',
+      TESTE_ENTREGA_SECRET:'segredo-email-only-test-12345678901234567890',
+      TESTE_ENTREGA_EMAIL:'comprador@example.test',TESTE_ENTREGA_WHATSAPP:'21999999999',
+      KV_REST_API_URL:'https://redis-only.mock.invalid',KV_REST_API_TOKEN:'token-only-test',
+      RESEND_API_KEY:'token-resend-only-test',CHECKOUT_URL:'https://preview.mock.invalid',
+      R2_ACCOUNT_ID:'a'.repeat(32),R2_BUCKET:'materiais-testes',R2_ACCESS_KEY_ID:'id-test',
+      R2_SECRET_ACCESS_KEY:'key-test',RECEITAS_DOWNLOAD_SECRET:'b'.repeat(64),
+      EMAIL_FROM:'Pulso <pulso@example.test>'
+    });
+    globalThis.fetch=async(url,options={})=>{
+      const u=String(url);
+      if(u==='https://redis-only.mock.invalid'){
+        const [operation,k,v,...rest]=JSON.parse(options.body);
+        if(operation==='SET'){
+          if(rest.includes('NX')&&cache.has(k))return {ok:true,json:async()=>({result:null})};
+          cache.set(k,v);return {ok:true,json:async()=>({result:'OK'})};
+        }
+        if(operation==='DEL'){cache.delete(k);return {ok:true,json:async()=>({result:1})};}
+        throw Error('Comando Redis inesperado: '+operation);
+      }
+      if(u==='https://api.resend.com/emails'){
+        sent.push(JSON.parse(options.body));return {ok:true,json:async()=>({id:'resend-mock-id'})};
+      }
+      throw Error('Rede proibida no teste isolado: '+u);
+    };
+    const req={method:'POST',headers:{'x-test-secret':process.env.TESTE_ENTREGA_SECRET},body:{
+      acao:'enviar-email',produto:'receitas_essencial',bumps:[],confirmacao:'AUTORIZO_EMAIL_TESTE'
+    }};
+    const res=response();
+    await handler(req,res);
+    assert.equal(res.statusCode,200);
+    assert.equal(res.body.ok,true);
+    assert.equal(res.body.totalPdf,3);
+    assert.equal(sent.length,1);
+    assert.deepEqual(sent[0].to,['comprador@example.test']);
+    assert.match(sent[0].html,/X-Amz-Expires=86400/);
+    assert.match(sent[0].text,/24 horas/);
+    assert.doesNotMatch(sent[0].text,/preview\.mock\.invalid\/api\/baixar-receitas/);
+    const again=response();
+    await handler(req,again);
+    assert.equal(again.statusCode,409);
+    assert.equal(sent.length,1);
+    process.env.VERCEL_ENV='production';
+    const prod=response();
+    await handler(req,prod);
+    assert.equal(prod.statusCode,404);
+  }finally{
+    globalThis.fetch=previousFetch;
+    for(const [k,v]of Object.entries(before)){if(v==null)delete process.env[k];else process.env[k]=v;}
+  }
+});

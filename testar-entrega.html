@@ -51,15 +51,17 @@
   <div class="selecao" id="selecao" aria-live="polite">Essencial, sem extras: 3 PDFs para conferir.</div>
   <div class="actions">
     <button class="check" id="verificar" type="button">3. Verificar conexões e os 12 PDFs</button>
-    <button class="send" id="enviar" type="button" disabled>4. Autorizar envio selecionado</button>
+    <button class="check" id="enviarEmail" type="button" disabled>4. Enviar apenas e-mail de teste (sem WhatsApp)</button>
+    <button class="send" id="enviar" type="button" disabled>5. Autorizar envio completo selecionado</button>
   </div>
   <div id="resultado" role="status" aria-live="polite">Ainda não foi realizada nenhuma verificação.</div>
-  <p class="foot">Escolha qualquer combinação de plano e extras. O teste envia somente os PDFs selecionados, usando os destinatários privados definidos no Vercel. As mensagens são identificadas como teste; não há cobrança nem desconto. Links válidos por 48 horas. Limite de um envio por hora.</p>
+  <p class="foot">Escolha o plano e os extras. O teste usa apenas destinatários privados da Vercel. No Preview, o e-mail usa links assinados do R2 válidos por 24 horas. O envio isolado de e-mail não dispara WhatsApp nem cobrança, limitado a um por hora.</p>
 </main>
 <script>
   const chave=document.getElementById('segredo');
   const verificar=document.getElementById('verificar');
   const enviar=document.getElementById('enviar');
+  const enviarEmail=document.getElementById('enviarEmail');
   const resultado=document.getElementById('resultado');
   const selecao=document.getElementById('selecao');
   function escolha(){
@@ -71,18 +73,18 @@
   document.querySelectorAll('input[name="plano"],input[name="bump"]').forEach(input=>input.addEventListener('change',()=>{
     const e=escolha();
     selecao.textContent=`${e.produto==='receitas_premium'?'Premium':'Essencial'} + ${e.bumps.length} ${e.bumps.length===1?'extra':'extras'}: ${e.totalPdf} PDFs para conferir.`;
-    enviar.disabled=true;
+    enviar.disabled=true;enviarEmail.disabled=true;
     resultado.textContent='Seleção atualizada. Verifique as conexões novamente antes do envio.';
   }));
   async function executar(acao){
     if(!chave.value.trim()){resultado.textContent='Informe a chave do teste cadastrada no Vercel.';return;}
     const e=escolha();
-    verificar.disabled=true;enviar.disabled=true;
+    verificar.disabled=true;enviar.disabled=true;enviarEmail.disabled=true;
     resultado.textContent=acao==='verificar'?'Verificando configurações e arquivos...':'Enviando. Aguarde sem fechar a página...';
     try{
       const r=await fetch('/api/testar-entrega',{
         method:'POST',headers:{'Content-Type':'application/json','x-test-secret':chave.value},
-        body:JSON.stringify({acao,produto:e.produto,bumps:e.bumps,confirmacao:acao==='enviar'?'AUTORIZO_O_ENVIO_DE_TESTE':''}),
+        body:JSON.stringify({acao,produto:e.produto,bumps:e.bumps,confirmacao:acao==='enviar'?'AUTORIZO_O_ENVIO_DE_TESTE':acao==='enviar-email'?'AUTORIZO_EMAIL_TESTE':''}),
         cache:'no-store',
       });
       const data=await r.json();
@@ -99,15 +101,21 @@
           ...(data.r2?.pendentes||[]).map(x=>`PDF pendente: ${x.arquivo} (HTTP ${x.http})`),
         ].join('\n');
         enviar.disabled=!data.ok;
+        enviarEmail.disabled=!data.ok;
       } else {
         resultado.textContent=data.ok?
-          `Envio solicitado.\nE-mail: ${data.email}\nWhatsApp: ${data.whatsapp}\nPDFs: ${data.totalPdf}.\n${data.aviso}\nVerifique o recebimento no celular e na caixa de entrada.`:
+          `Envio solicitado.\nE-mail: ${data.email}\n${acao==='enviar-email'?'WhatsApp: NÃO ENVIADO': 'WhatsApp: '+data.whatsapp}\nPDFs: ${data.totalPdf}.\n${data.aviso}\nVerifique o recebimento na caixa de entrada.`:
           `${data.error||'Teste não confirmado.'}\n${data.email||''}\n${data.whatsapp||''}`;
       }
     }catch{resultado.textContent='Falha de rede. Verifique os logs na Vercel e tente mais tarde.';}
     finally{verificar.disabled=false;}
   }
   verificar.addEventListener('click',()=>executar('verificar'));
+  enviarEmail.addEventListener('click',()=>{
+    const e=escolha();
+    if(!window.confirm(`Confirma o envio de apenas UM e-mail com ${e.totalPdf} links de teste para o destinatário configurado no Preview? Nenhum WhatsApp ou cobrança será realizado.`))return;
+    executar('enviar-email');
+  });
   enviar.addEventListener('click',()=>{
     const e=escolha();
     if(!window.confirm(`Confirma o envio de ${e.totalPdf} PDFs (${e.produto==='receitas_premium'?'Premium':'Essencial'} + ${e.bumps.length} extras) para o WhatsApp e e-mail de teste no Vercel? Nenhuma cobrança será criada.`))return;

@@ -94,6 +94,42 @@ export default async function handler(req, res) {
   const dados = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const selecao = selecaoTeste(dados);
   if (!selecao) return res.status(400).json({ error: 'Plano ou order bumps de teste inválidos.' });
+  if (dados.acao === 'enviar-email') {
+    if (process.env.VERCEL_ENV !== 'preview' || process.env.MP_MODO_TESTE !== '1') {
+      return res.status(404).json({ error: 'E-mail isolado disponível somente no Preview sandbox.' });
+    }
+    if (dados.confirmacao !== 'AUTORIZO_EMAIL_TESTE') {
+      return res.status(400).json({ error: 'Confirmação do envio isolado ausente.' });
+    }
+    const destino = destinatarios();
+    if (!destino || !process.env.RESEND_API_KEY ||
+        !String(process.env.R2_ACCOUNT_ID || '').trim() ||
+        !String(process.env.R2_BUCKET || '').trim() ||
+        !String(process.env.R2_ACCESS_KEY_ID || '').trim() ||
+        !String(process.env.R2_SECRET_ACCESS_KEY || '').trim()) {
+      return res.status(412).json({ error: 'Destinatário, R2 ou Resend incompleto no Preview.' });
+    }
+    const limite = 'chk_teste_entrega:email_somente:limite';
+    if (await cmd(['SET', limite, '1', 'NX', 'EX', '3600']) !== 'OK') {
+      return res.status(409).json({ error: 'O teste isolado de e-mail já foi iniciado recentemente.' });
+    }
+    const reg = {
+      produto: selecao.produto, bumps: selecao.bumps, nome: 'Luiz',
+      email: destino.email, whatsapp: destino.numero, testeEntrega: true,
+    };
+    try {
+      const result = await enviarEntrega(reg, 'EMAILTESTE' + randomBytes(16).toString('hex'));
+      if (!result.enviado) throw new Error('Resend não aceitou o e-mail de teste');
+      return res.status(200).json({
+        ok: true, email: 'Aceito pelo Resend', totalPdf: selecao.arquivos.length,
+        aviso: 'Apenas e-mail. Nenhum WhatsApp ou pagamento gerado. Links diretos do R2 válidos por 24 horas.',
+      });
+    } catch (e) {
+      await cmd(['DEL', limite]).catch(() => {});
+      console.error('homologacao: e-mail de teste não enviado', { motivo: e?.message });
+      return res.status(503).json({ error: 'Falha ao enviar e-mail isolado. Consulte o log do Preview.' });
+    }
+  }
   if (dados.acao === 'verificar') {
     const resultado = await verificar();
     return res.status(200).json({ ...resultado, previa: {
