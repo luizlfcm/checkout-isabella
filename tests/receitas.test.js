@@ -5,10 +5,92 @@ import { PRODUTOS, calcular } from '../api/_lib/produtos.js';
 import { ARQUIVOS, arquivosDaCompra, entregaPronta, chaveObjetoR2, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas, urlDocumentoWhatsApp, enviarWhatsAppReceitas } from '../api/_lib/receitas.js';
 import pagar from '../api/pagar.js';
 import { limiteParcelas } from '../api/_lib/parcelamento.js';
+import { gerarCupomReceitas, validarCupomReceitas, aplicarCupomReceitas, precoRecuperado } from '../api/_lib/desconto-recuperacao.js';
+import { prepararRecuperacaoReceitas } from '../api/_lib/email.js';
+import { destinoRecuperacaoWhatsApp } from '../api/_lib/fila-whatsapp.js';
+import processarEntrega from '../api/processar-entrega.js';
 import webhook from '../api/mp-webhook.js';
 
 const keep = (keys) => Object.fromEntries(keys.map((k) => [k, process.env[k]]));
 const restore = (old) => Object.entries(old).forEach(([k, v]) => (v == null ? delete process.env[k] : process.env[k] = v));
+
+test('recuperação Pulso: cupom pessoal de 15% válido 72h e aplicado somente ao guia', () => {
+  const old = keep(['RECUPERACAO_DESCONTO_SECRET', 'MP_WEBHOOK_SECRET']);
+  try {
+    process.env.RECUPERACAO_DESCONTO_SECRET = 'segredo-local-de-teste-nao-produção';
+    const agora = Date.UTC(2026, 11, 4, 12);
+    const token = gerarCupomReceitas('receitas_premium', 'Cliente@exemplo.com', agora);
+    assert.ok(token.includes('.'));
+    assert.equal(validarCupomReceitas(token, 'receitas_premium', 'cliente@exemplo.com', agora), true);
+    assert.equal(validarCupomReceitas(token, 'receitas_essencial', 'cliente@exemplo.com', agora), false);
+    assert.equal(validarCupomReceitas(token, 'receitas_premium', 'outro@exemplo.com', agora), false);
+    assert.equal(validarCupomReceitas(token, 'receitas_premium', 'cliente@exemplo.com', agora + 73 * 3600_000), false);
+    assert.equal(validarCupomReceitas(token.slice(0, -2) + 'zz', 'receitas_premium', 'cliente@exemplo.com', agora), false);
+    assert.equal(precoRecuperado(29.90), 25.42);
+    assert.equal(precoRecuperado(19.99), 16.99);
+    const pedido = calcular('receitas_premium', ['airfryer_60','sobremesas_60','fibermaxxing_30']);
+    const promo = aplicarCupomReceitas(pedido);
+    assert.equal(promo.centavos, 5712);
+    assert.equal(promo.itens[0].valor, 25.42);
+    assert.deepEqual(promo.itens.slice(1).map(i => i.valor), [7.9,8.9,14.9]);
+    assert.equal(aplicarCupomReceitas(calcular('firme', [])).centavos, 2700);
+    assert.equal(pedido.centavos, 6160);
+  } finally { restore(old); }
+});
+
+test('recuperação Pulso: e-mails com diferentes abordagens, link correto e validade real', () => {
+  const old = keep(['RECUPERACAO_DESCONTO_SECRET']);
+  try {
+    process.env.RECUPERACAO_DESCONTO_SECRET = 'segredo-local-de-teste-nao-produção';
+    const agora = Date.UTC(2026,11,4,12);
+    const reg = { produto:'receitas_premium', nome:'Ana Teste', email:'ana@exemplo.com', metodo:'pix', valor:'29.90' };
+    const cupom = gerarCupomReceitas(reg.produto, reg.email, agora);
+    const antes = prepararRecuperacaoReceitas(reg, 'rec30');
+    const meio = prepararRecuperacaoReceitas(reg, 'rec6h');
+    const ultimo = prepararRecuperacaoReceitas(reg, 'rec24h', { cupom, expiraEm: agora + 72*3600_000 });
+    assert.ok(antes && meio && ultimo);
+    assert.match(antes.link, /\/receitas\/premium\?/);
+    assert.match(meio.link, /utm_campaign=rec6h/);
+    assert.match(ultimo.link, /cupom=/);
+    assert.match(ultimo.assunto, /15%/);
+    assert.match(ultimo.texto, /Extras não inclusos no desconto/);
+    assert.notEqual(antes.assunto, meio.assunto);
+    assert.notEqual(meio.assunto, ultimo.assunto);
+    assert.match(antes.texto, /Parar lembretes/);
+    assert.equal(prepararRecuperacaoReceitas(reg, 'rec24h', {}), null);
+    assert.equal(prepararRecuperacaoReceitas({ ...reg, produto:'firme' }, 'rec30'), null);
+    const codigo = readFileSync(new URL('../api/_lib/recuperacao.js', import.meta.url), 'utf8');
+    assert.match(codigo, /30 \* MIN/);
+    assert.match(codigo, /6 \* 60 \* MIN/);
+    assert.match(codigo, /24 \* 60 \* MIN/);
+  } finally { restore(old); }
+});
+
+test('recuperação WhatsApp: opt-in desmarcado por padrão, mensagem única e verificação de pagamento', () => {
+  const html = readFileSync(new URL('../receitas.html', import.meta.url), 'utf8');
+  const frontend = readFileSync(new URL('../receitas.js', import.meta.url), 'utf8');
+  const worker = readFileSync(new URL('../api/processar-entrega.js', import.meta.url), 'utf8');
+  const agenda = readFileSync(new URL('../api/_lib/recuperacao.js', import.meta.url), 'utf8');
+  assert.match(html, /id="rec-wa-optin"/);
+  assert.doesNotMatch(html, /id="rec-wa-optin"[^>]*checked/);
+  assert.match(frontend, /whatsappRecuperacaoAutorizado/);
+  assert.match(agenda, /RECUPERACAO_WHATSAPP_RECEITAS === '1'/);
+  assert.match(worker, /statusSimples\(pagamento.data\) !== 'pendente'/);
+  assert.match(worker, /chk_rec_wa_unico/);
+});
+
+test('QStash: lembrete WhatsApp usa rota própria e impede POST sem JWT', async () => {
+  const old = keep(['CHECKOUT_URL']);
+  try {
+    process.env.CHECKOUT_URL = 'https://pagamento.isabellabianchi.com.br';
+    const id = 'ORD01ABCDEF1234567890123456';
+    assert.equal(destinoRecuperacaoWhatsApp(id), 'https://pagamento.isabellabianchi.com.br/api/processar-entrega/' + id + '/recuperacao');
+    let status = 0;
+    const res = { setHeader() {}, status(n) { status=n; return this; }, json() { return this; } };
+    await processarEntrega({ method:'POST',query:{pedido:id,recuperacao:'1'},headers:{} }, res);
+    assert.equal(status,401);
+  } finally { restore(old); }
+});
 
 test('parcelamento das receitas até 3x respeita limite próprio sem mudar FIRME', () => {
   const old = keep(['MAX_PARCELAS', 'MAX_PARCELAS_RECEITAS']);

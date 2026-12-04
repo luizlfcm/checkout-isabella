@@ -2,11 +2,14 @@
 import { PRODUTOS, precoItem, precoTeste, metaPixelId } from './_lib/produtos.js';
 import { ehReceitas, entregaPronta } from './_lib/receitas.js';
 import { limiteParcelas } from './_lib/parcelamento.js';
+import { validarCupomReceitas, precoRecuperado } from './_lib/desconto-recuperacao.js';
 
 export default async function handler(req, res) {
   const id = String(req.query.p || '');
   const p = PRODUTOS[id];
   if (!p) return res.status(404).json({ error: 'Produto não encontrado' });
+  const cupomAtivo = process.env.RECUPERACAO_RECEITAS === '1' &&
+    validarCupomReceitas(String(req.query.cupom || ''), id, String(req.query.email || ''));
   res.setHeader('Cache-Control', 'no-store');
   const comum = {
     teste: !!precoTeste(),
@@ -15,6 +18,7 @@ export default async function handler(req, res) {
     contato: process.env.CONTATO_EMAIL || 'contato@isabellabianchi.com.br',
     garantiaDias: Math.max(7, parseInt(process.env.GARANTIA_DIAS || '7', 10) || 7),
     maxParcelas: limiteParcelas(id),
+    cupomAtivo, descontoRecuperacao: cupomAtivo ? 15 : 0,
     checkoutAtivo: !ehReceitas(id) || entregaPronta(id),
   };
   const iid = String(req.query.i || '');
@@ -38,6 +42,6 @@ export default async function handler(req, res) {
     exclusivas: process.env.CHECKOUT_EXCLUSIVAS === '1',
     pixelId: metaPixelId(id),
     clarityId: process.env[`CLARITY_ID_${id.toUpperCase()}`] || p.clarityId || '',
-    produto: { id, nome: p.titulo || p.nome, preco: precoItem(p.preco), precoSaida: 0, imagemSaida: '', appUrl: p.appUrl, imagem: p.imagem || '', inclui: p.inclui || [], depoimentos: [], bumps },
+    produto: { id, nome: p.titulo || p.nome, preco: cupomAtivo ? precoRecuperado(precoItem(p.preco)) : precoItem(p.preco), precoSaida: 0, imagemSaida: '', appUrl: p.appUrl, imagem: p.imagem || '', inclui: p.inclui || [], depoimentos: [], bumps },
   });
 }
