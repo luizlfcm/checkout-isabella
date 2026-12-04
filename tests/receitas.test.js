@@ -24,6 +24,22 @@ test('preços são fixados no servidor e não no navegador', () => {
   assert.equal(calcular('não-existe'), null);
 });
 
+test('homologação real cobra 4 centavos no Premium com 3 extras e não altera FIRME', () => {
+  const old = keep(['VERCEL_ENV', 'HOMOLOGACAO_COMPRA_REAL']);
+  try {
+    process.env.VERCEL_ENV = 'production';
+    process.env.HOMOLOGACAO_COMPRA_REAL = '1';
+    const pedido = calcular('receitas_premium', ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30']);
+    assert.equal(pedido.centavos, 4);
+    assert.equal(pedido.itens.length, 4);
+    assert.ok(pedido.itens.every((item) => item.valor === 0.01));
+    assert.equal(calcular('receitas_essencial', []).centavos, 1999);
+    assert.equal(calcular('firme', []).centavos, 2700);
+    process.env.HOMOLOGACAO_COMPRA_REAL = '0';
+    assert.equal(calcular('receitas_premium', ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30']).centavos, 6160);
+  } finally { restore(old); }
+});
+
 test('cada extra é cobrado uma vez sem combo, mesmo com ID antigo', () => {
   const lista = calcular('receitas_essencial', ['airfryer_60', 'sobremesas_60', 'combo_air_sobremesas']);
   assert.deepEqual(lista.bumps, ['airfryer_60', 'sobremesas_60']);
@@ -138,7 +154,7 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
     const primeira = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
     assert.equal(primeira.enviado, false);
     assert.equal(chamadas.filter((x) => x.rota === 'media').length, 12);
-    assert.deepEqual(pausas, Array(11).fill(1500)); // Apenas entre os 12 anexos tentados.
+    assert.deepEqual(pausas, Array(11).fill(7000)); // Apenas entre os 12 anexos tentados.
     assert.ok(chamadas.filter((x) => x.rota === 'media').every((x) => x.mediatype === 'document' && x.mimetype === 'application/pdf' && x.media.endsWith('.pdf')));
     assert.ok(chamadas.some((x) => x.rota === 'text' && x.text.includes('não puderam ser anexados')));
     const segunda = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
@@ -151,7 +167,7 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
 });
 
 test('checkout só ativa com credenciais de entrega e não precisa de 12 variáveis de nome', () => {
-  const keys = ['RECEITAS_ATIVAS', 'RECEITAS_DOWNLOAD_SECRET', 'R2_KEY_RECEITAS_150', 'R2_KEY_SUBSTITUICOES', 'R2_KEY_LISTA', 'R2_KEY_PLANNER', 'R2_KEY_MARMITAS', 'R2_KEY_LANCHES', ...Object.values(ARQUIVOS).map((f) => f.env),
+  const keys = ['VERCEL_ENV', 'HOMOLOGACAO_COMPRA_REAL', 'RECEITAS_ATIVAS', 'RECEITAS_DOWNLOAD_SECRET', 'R2_KEY_RECEITAS_150', 'R2_KEY_SUBSTITUICOES', 'R2_KEY_LISTA', 'R2_KEY_PLANNER', 'R2_KEY_MARMITAS', 'R2_KEY_LANCHES', ...Object.values(ARQUIVOS).map((f) => f.env),
     'MP_ACCESS_TOKEN', 'MP_PUBLIC_KEY', 'MP_WEBHOOK_SECRET', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'RESEND_API_KEY', 'R2_ACCOUNT_ID', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'CHECKOUT_URL', 'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE', 'QSTASH_TOKEN', 'QSTASH_CURRENT_SIGNING_KEY', 'QSTASH_NEXT_SIGNING_KEY'];
   const old = keep(keys);
   try {
@@ -163,6 +179,12 @@ test('checkout só ativa com credenciais de entrega e não precisa de 12 variáv
     process.env.RECEITAS_ATIVAS = '0';
     process.env.RECEITAS_DOWNLOAD_SECRET = 'x'.repeat(64);
     assert.equal(entregaPronta('receitas_essencial'), false);
+    process.env.VERCEL_ENV = 'production';
+    process.env.HOMOLOGACAO_COMPRA_REAL = '1';
+    assert.equal(entregaPronta('receitas_premium'), true);
+    assert.equal(entregaPronta('receitas_essencial'), false);
+    process.env.HOMOLOGACAO_COMPRA_REAL = '0';
+    assert.equal(entregaPronta('receitas_premium'), false);
     process.env.RECEITAS_ATIVAS = '1';
     for (const a of Object.values(ARQUIVOS)) delete process.env[a.env];
     assert.equal(entregaPronta('receitas_essencial'), true);
