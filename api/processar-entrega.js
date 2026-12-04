@@ -87,8 +87,10 @@ export async function executarLembreteWhatsAppReceitas(id) {
     if (!resp.ok) throw new Error('Evolution HTTP ' + resp.status);
     return { ok: true, motivo: 'lembrete único aceito pela Evolution' };
   } catch (e) {
-    await cmd(['DEL', chaveEnvio]).catch(() => {});
-    return { ok: false, motivo: e?.message || 'falha Evolution' };
+    // Não liberar a trava após uma tentativa: uma falha de rede pode ocorrer
+    // DEPOIS da Evolution ter enviado. Preferimos perder o aviso a duplicá-lo.
+    console.error('recuperação Pulso: WhatsApp não confirmado', e?.message);
+    return { ok: true, motivo: 'tentativa única encerrada sem reenvio' };
   }
 }
 
