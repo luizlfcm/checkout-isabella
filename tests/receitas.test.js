@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PRODUTOS, calcular } from '../api/_lib/produtos.js';
-import { ARQUIVOS, arquivosDaCompra, entregaPronta, chaveObjetoR2, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas, urlDocumentoWhatsApp, enviarWhatsAppReceitas, urlPdfVerificadaR2, urlBiblioteca } from '../api/_lib/receitas.js';
+import { ARQUIVOS, arquivosDaCompra, entregaPronta, chaveObjetoR2, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas, enviarWhatsAppReceitas, urlPdfVerificadaR2 } from '../api/_lib/receitas.js';
 import pagar from '../api/pagar.js';
 import webhook from '../api/mp-webhook.js';
 
@@ -63,38 +63,29 @@ test('os 12 PDFs reais do R2 privado têm chave padrão e permitem override pont
   } finally { restore(old); }
 });
 
-test('WhatsApp envia um único link pessoal da biblioteca com todos os materiais comprados', () => {
+test('WhatsApp anuncia a entrega de todos os PDFs como documentos e o e-mail com links', () => {
   const old = keep(['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL']);
   try {
     process.env.RECEITAS_DOWNLOAD_SECRET = 'abcdef0123456789abcdef0123456789abcdef';
     process.env.CHECKOUT_URL = 'https://pagamento.exemplo.com.br';
     const pedido = 'ORD01HRYFWNYRE1MR1E60MW3X0T2P';
     const basico = mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_essencial', bumps: [] }, pedido);
-    assert.match(basico, /Seu pagamento foi confirmado/);
-    assert.match(basico, /3 materiais da sua compra/);
-    assert.match(basico, /biblioteca digital/i);
-    assert.match(basico, /Abrir PDF/i);
-    assert.match(basico, /suporte@isabellabianchi\.com\.br/);
-    assert.match(basico, /Isabella Bianchi e Luiz Miranda/);
-    assert.match(basico, /\/materiais\.html\?t=/);
-    assert.doesNotMatch(basico, /guia principal.*na próxima mensagem/);
-    const url = new URL(urlBiblioteca(pedido));
-    assert.equal(url.hostname, 'pagamento.exemplo.com.br');
-    assert.deepEqual(decodificarToken(url.searchParams.get('t')), { id: pedido, slug: 'receitas150' });
+    assert.match(basico, /3 arquivos PDF diretamente neste WhatsApp/);
+    assert.match(basico, /documentos separados e numerados/);
+    assert.match(basico, /links individuais para baixar todos os PDFs/);
+    assert.doesNotMatch(basico, /materiais\.html/);
     const premium = mensagemWhatsAppReceitas({
       nome: 'Ana', produto: 'receitas_premium',
       bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'],
     }, pedido);
-    assert.match(premium, /12 materiais da sua compra/);
-    assert.match(premium, /bônus e extras escolhidos/);
+    assert.match(premium, /12 arquivos PDF diretamente neste WhatsApp/);
     const teste = mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_essencial', testeEntrega: true }, pedido);
     assert.match(teste, /TESTE DE ENTREGA/);
     assert.match(teste, /nenhuma compra ou cobrança/);
-    assert.doesNotMatch(teste, /Seu pagamento foi confirmado/);
+    assert.doesNotMatch(teste, /Pagamento confirmado/);
     assert.equal(mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_essencial' }, ''), '');
   } finally { restore(old); }
 });
-
 
 test('R2 somente libera URL à Evolution quando os primeiros bytes são PDF válido', async () => {
   const old = keep(['R2_ACCOUNT_ID', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_KEY_RECEITAS_150']);
@@ -123,61 +114,76 @@ test('R2 somente libera URL à Evolution quando os primeiros bytes são PDF vál
   }
 });
 
-test('Evolution envia uma única mensagem de biblioteca e repete só após falha', async () => {
-  const keys = ['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL',
-    'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE',
-    'KV_REST_API_URL', 'KV_REST_API_TOKEN'];
-  const env = keep(keys);
-  const savedFetch = globalThis.fetch;
+test('Evolution entrega 12 PDFs diretamente do R2, faz pausas de 7s e reenvia só falhas', async () => {
+  const keys = ['RECEITAS_DOWNLOAD_SECRET','CHECKOUT_URL',
+    'EVOLUTION_API_URL','EVOLUTION_API_KEY','EVOLUTION_INSTANCE',
+    'KV_REST_API_URL','KV_REST_API_TOKEN',
+    'R2_ACCOUNT_ID','R2_BUCKET','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY',
+    ...Object.values(ARQUIVOS).map(a => a.env)];
+  const old = keep(keys);
+  const originalFetch = globalThis.fetch;
   const redis = new Map();
-  const pedidos = [];
+  const chamadas = [];
+  const pausas = [];
   let falharUmaVez = true;
   try {
     Object.assign(process.env, {
-      RECEITAS_DOWNLOAD_SECRET: 'abcdef0123456789abcdef0123456789abcdef',
-      CHECKOUT_URL: 'https://pagamento.exemplo.com.br',
-      EVOLUTION_API_URL: 'https://evolution.exemplo.com.br',
-      EVOLUTION_API_KEY: 'chave-de-teste', EVOLUTION_INSTANCE: 'pulso',
-      KV_REST_API_URL: 'https://redis.exemplo.com.br', KV_REST_API_TOKEN: 'redis-de-teste',
+      RECEITAS_DOWNLOAD_SECRET:'abcdef0123456789abcdef0123456789abcdef',
+      CHECKOUT_URL:'https://checkout.exemplo.com.br',
+      EVOLUTION_API_URL:'https://evolution.exemplo.com.br',
+      EVOLUTION_API_KEY:'chave-de-teste',EVOLUTION_INSTANCE:'pulso',
+      KV_REST_API_URL:'https://redis.exemplo.com.br',KV_REST_API_TOKEN:'redis-teste',
+      R2_ACCOUNT_ID:'a'.repeat(32),R2_BUCKET:'materiais-testes',
+      R2_ACCESS_KEY_ID:'R2MOCK',R2_SECRET_ACCESS_KEY:'mock-r2-signing-key',
     });
-    globalThis.fetch = async (url, opts) => {
-      if (String(url) === 'https://redis.exemplo.com.br') {
-        const [operacao, chave, valor] = JSON.parse(opts.body);
-        if (operacao === 'GET') return { ok: true, json: async () => ({ result: redis.get(chave) ?? null }) };
-        if (operacao === 'SET') {
-          redis.set(chave, valor);
-          return { ok: true, json: async () => ({ result: 'OK' }) };
-        }
-        throw Error('Redis inesperado: ' + operacao);
+    for (const [slug, a] of Object.entries(ARQUIVOS)) process.env[a.env] = slug+'.pdf';
+    globalThis.fetch = async (url, opts={}) => {
+      const uri=String(url);
+      if (uri==='https://redis.exemplo.com.br') {
+        const [op,k,value]=JSON.parse(opts.body);
+        if (op==='GET') return {ok:true,json:async()=>({result:redis.get(k)||null})};
+        if (op==='SET') {redis.set(k,value);return {ok:true,json:async()=>({result:'OK'})};}
+        throw Error('Redis inesperado: '+op);
       }
-      assert.ok(String(url).includes('/message/sendText/'), 'nunca disparar sendMedia');
-      pedidos.push(JSON.parse(opts.body));
-      if (falharUmaVez) {
-        falharUmaVez = false;
-        return { ok: false, status: 503 };
+      if (uri.includes('.r2.cloudflarestorage.com/')) {
+        assert.equal(opts.headers.Range,'bytes=0-4');
+        return {status:206,arrayBuffer:async()=>Uint8Array.from([37,80,68,70,45]).buffer};
       }
-      return { ok: true, status: 201 };
+      assert.ok(uri.includes('evolution.exemplo.com.br/message/'));
+      const body=JSON.parse(opts.body);
+      const rota=uri.includes('/sendMedia/')?'media':'text';
+      chamadas.push({rota,...body});
+      if (rota==='media' && body.fileName==='substituicoes.pdf' && falharUmaVez) {
+        falharUmaVez=false;return {ok:false,status:503};
+      }
+      return {ok:true,status:201};
     };
-    const pedido = 'ORD01HRYFWNYRE1MR1E60MW3X0T2P';
-    const reg = { nome: 'Ana', produto: 'receitas_premium', whatsapp: '5521988887777',
-      bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'] };
-    const primeira = await enviarWhatsAppReceitas(reg, pedido);
-    assert.equal(primeira.enviado, false);
-    assert.equal(redis.has('chk_wa_receitas:' + pedido + ':biblioteca'), false);
-    const segunda = await enviarWhatsAppReceitas(reg, pedido);
-    assert.equal(segunda.enviado, true);
-    assert.equal(segunda.totalMateriais, 12);
-    assert.equal(redis.get('chk_wa_receitas:' + pedido + ':biblioteca'), '1');
-    const terceira = await enviarWhatsAppReceitas(reg, pedido);
-    assert.equal(terceira.enviado, true);
-    assert.equal(terceira.existente, true);
-    assert.equal(pedidos.length, 2, 'uma falha e somente um envio aceito');
-    assert.ok(pedidos.every(p => p.number === reg.whatsapp && p.text.includes('/materiais.html?t=')));
-    assert.ok(pedidos.every(p => p.text.includes('12 materiais da sua compra')));
-  } finally {
-    globalThis.fetch = savedFetch;
-    restore(env);
-  }
+    const pedido='ORD01HRYFWNYRE1MR1E60MW3X0T2P';
+    const reg={nome:'Ana',produto:'receitas_premium',whatsapp:'5521988887777',
+      bumps:['airfryer_60','sobremesas_60','fibermaxxing_30']};
+    const aguardar=async ms=>{pausas.push(ms);};
+    const primeiro=await enviarWhatsAppReceitas(reg,pedido,{aguardar});
+    assert.equal(primeiro.enviado,false);
+    const medias=chamadas.filter(x=>x.rota==='media');
+    assert.equal(medias.length,12);
+    assert.ok(medias.every(x=>x.mediatype==='document' && x.mimetype==='application/pdf'));
+    assert.ok(medias.every(x=>new URL(x.media).hostname.endsWith('.r2.cloudflarestorage.com')));
+    assert.ok(medias.every(x=>new URL(x.media).pathname.endsWith('.pdf')));
+    assert.ok(medias.every(x=>new URL(x.media).searchParams.has('X-Amz-Signature')));
+    assert.ok(medias.every(x=>!x.media.includes('/api/baixar-receitas')));
+    assert.equal(pausas.length,11);
+    assert.ok(pausas.every(ms=>ms===7000));
+    const segundo=await enviarWhatsAppReceitas(reg,pedido,{aguardar});
+    assert.equal(segundo.enviado,true);
+    assert.equal(segundo.totalMateriais,12);
+    assert.equal(chamadas.filter(x=>x.rota==='media').length,13);
+    assert.equal(pausas.length,11,'reenvio de único PDF não espera');
+    const terceiro=await enviarWhatsAppReceitas(reg,pedido,{aguardar});
+    assert.equal(terceiro.enviado,true);
+    assert.equal(chamadas.filter(x=>x.rota==='media').length,13);
+    assert.equal(chamadas.filter(x=>x.rota==='text'&&x.text.includes('documentos separados')).length,1);
+    assert.equal(chamadas.filter(x=>x.rota==='text'&&x.text.includes('Entrega concluída')).length,1);
+  } finally {globalThis.fetch=originalFetch;restore(old);}
 });
 
 test('checkout só ativa com credenciais de entrega e não precisa de 12 variáveis de nome', () => {
