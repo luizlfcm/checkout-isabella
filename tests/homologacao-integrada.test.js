@@ -195,9 +195,9 @@ test('webhook Order assinado -> Redis -> Resend 12 links -> QStash -> 12 PDFs Ev
     assert.equal(texts.length, 2, 'mensagem inicial e confirmação final');
     assert.match(texts[0].text, /12 arquivos PDF diretamente neste WhatsApp/);
     assert.ok(media.every(m => m.mediatype === 'document' && m.mimetype === 'application/pdf'));
-    assert.ok(media.every(m => new URL(m.media).hostname.endsWith('.r2.cloudflarestorage.com')));
-    assert.ok(media.every(m => new URL(m.media).pathname.endsWith('.pdf')));
-    assert.ok(media.every(m => new URL(m.media).searchParams.has('X-Amz-Signature')));
+    assert.ok(media.every(m => new globalThis.URL(m.media).hostname.endsWith('.r2.cloudflarestorage.com')));
+    assert.ok(media.every(m => new globalThis.URL(m.media).pathname.endsWith('.pdf')));
+    assert.ok(media.every(m => new globalThis.URL(m.media).searchParams.has('X-Amz-Signature')));
 
 
     const outraNotificacao = resposta();
