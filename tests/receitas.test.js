@@ -243,6 +243,9 @@ test('R2 assina URL apenas temporária e para arquivo previsto no catálogo', ()
     assert.equal(url.hostname, `${'a'.repeat(32)}.r2.cloudflarestorage.com`);
     assert.equal(url.pathname, '/guias-privados/ebooks/150%20receitas.pdf');
     assert.equal(url.searchParams.get('X-Amz-Expires'), '600');
+    const link24h = new URL(assinarUrlR2('receitas150', new Date('2026-11-29T20:00:00Z'), 86400));
+    assert.equal(link24h.searchParams.get('X-Amz-Expires'), '86400');
+    assert.throws(() => assinarUrlR2('receitas150', new Date(), 604800), /Validade da URL R2 inválida/);
     assert.equal(url.searchParams.get('X-Amz-Date'), '20261129T200000Z');
     assert.match(url.searchParams.get('X-Amz-Signature'), /^[a-f\d]{64}$/);
     assert.throws(() => assinarUrlR2('outro'), /Arquivo desconhecido/);

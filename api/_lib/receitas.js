@@ -123,7 +123,12 @@ const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 const hmac = (key, str) => createHmac('sha256', key).update(str).digest();
 
 // AWS Signature V4, endpoint S3 compatível do R2. Uma URL só dura 10 minutos.
-export function assinarUrlR2(slug, agora = new Date()) {
+export function assinarUrlR2(slug, agora = new Date(), validadeSegundos = 600) {
+  // O valor padrão segue 10 minutos. Em homologações privadas, o e-mail
+  // utiliza excepcionalmente 24 h para permitir abrir os PDFs fora da Vercel.
+  if (!Number.isInteger(validadeSegundos) || validadeSegundos < 60 || validadeSegundos > 86400) {
+    throw new Error('Validade da URL R2 inválida');
+  }
   const obj = ARQUIVOS[slug];
   if (!obj) throw new Error('Arquivo desconhecido');
   const key = chaveObjetoR2(slug);
@@ -141,7 +146,7 @@ export function assinarUrlR2(slug, agora = new Date()) {
     'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
     'X-Amz-Credential': `${access}/${scope}`,
     'X-Amz-Date': dataHora,
-    'X-Amz-Expires': '600',
+    'X-Amz-Expires': String(validadeSegundos),
     'X-Amz-SignedHeaders': 'host',
   };
   const query = Object.keys(params).sort().map((k) => `${enc(k)}=${enc(params[k])}`).join('&');

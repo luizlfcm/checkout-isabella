@@ -5,6 +5,7 @@ import handler from '../api/testar-fluxo.js';
 const keys=['VERCEL_ENV','MP_MODO_TESTE','RECEITAS_ATIVAS','TESTE_ENTREGA_ATIVO',
  'TESTE_ENTREGA_SECRET','TESTE_ENTREGA_EMAIL','TESTE_ENTREGA_WHATSAPP',
  'MP_ACCESS_TOKEN','MP_PUBLIC_KEY','MP_WEBHOOK_SECRET',
+ 'R2_ACCOUNT_ID','R2_BUCKET','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY',
  'QSTASH_TOKEN','QSTASH_CURRENT_SIGNING_KEY','QSTASH_NEXT_SIGNING_KEY',
  'RESEND_API_KEY','EVOLUTION_API_URL','EVOLUTION_API_KEY','EVOLUTION_INSTANCE',
  'KV_REST_API_URL','KV_REST_API_TOKEN','CHECKOUT_URL','RECEITAS_DOWNLOAD_SECRET',
@@ -27,6 +28,8 @@ test('homologação integrada só aceita Preview autorizado, token de teste e de
    KV_REST_API_URL:'https://redis.mock.invalid',KV_REST_API_TOKEN:'redis-mock',
    CHECKOUT_URL:'https://preview.mock.invalid',RECEITAS_DOWNLOAD_SECRET:'abcdef'.repeat(10),
    VERCEL_AUTOMATION_BYPASS_SECRET:'bypass-mock',
+   R2_ACCOUNT_ID:'a'.repeat(32),R2_BUCKET:'materiais-privados',
+   R2_ACCESS_KEY_ID:'R2MOCK',R2_SECRET_ACCESS_KEY:'r2-test-secret-only',
    META_PIXEL_ID:'',META_PIXEL_ID_RECEITAS_PREMIUM:'',
   });
   globalThis.fetch=async(url,opts={})=>{
@@ -89,7 +92,12 @@ test('homologação integrada só aceita Preview autorizado, token de teste e de
   assert.equal(status.body.filaQStash,true);
   assert.equal(emails.length,1);
   assert.match(emails[0].html,/HOMOLOGAÇÃO SANDBOX/);
-  assert.doesNotMatch(emails[0].html,/expiram em 48 horas/);
+  assert.match(emails[0].html,/links diretos do R2 válidos por 24 horas/);
+  assert.match(emails[0].text,/links diretos de teste do R2 expiram em 24 horas/i);
+  assert.match(emails[0].html,/X-Amz-Expires=86400/);
+  assert.ok(emails[0].text.includes('.r2.cloudflarestorage.com/'));
+  assert.doesNotMatch(emails[0].text,/preview\.mock\.invalid\/api\/baixar-receitas/);
+  assert.doesNotMatch(emails[0].html,/bypass-mock/);
   assert.equal((emails[0].html.match(/ABRIR E BAIXAR PDF/g)||[]).length,12);
   assert.equal(urls.some(u=>u.includes('facebook.com')||u.includes('/cancel')),false);
   process.env.VERCEL_ENV='production';
