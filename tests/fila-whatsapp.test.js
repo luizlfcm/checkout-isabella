@@ -120,7 +120,7 @@ test('agendamento QStash é persistido no Redis e não publica duplicado em webh
   } finally { globalThis.fetch = original; restaurar(old); }
 });
 
-test('worker exige JWT e entrega uma única mensagem com link, sem duplicar ou enviar arquivos', async () => {
+test('worker exige JWT e envia PDFs separados do R2 sem duplicar entregas', async () => {
   const old = salvar();
   const previousFetch = globalThis.fetch;
   const redis = new Map();
@@ -137,6 +137,8 @@ test('worker exige JWT e entrega uma única mensagem com link, sem duplicar ou e
       EVOLUTION_API_URL: 'https://evolution.teste.com',
       EVOLUTION_API_KEY: 'chave-evolution',
       EVOLUTION_INSTANCE: 'pulso',
+      R2_ACCOUNT_ID: 'a'.repeat(32), R2_BUCKET: 'materiais-privados',
+      R2_ACCESS_KEY_ID: 'R2MOCK', R2_SECRET_ACCESS_KEY: 'mock-r2-signing-key',
     });
     redis.set('chk_order:' + pedido, JSON.stringify({
       produto: 'receitas_essencial', nome: 'Ana', whatsapp: '5521999999999', bumps: [],
@@ -145,7 +147,8 @@ test('worker exige JWT e entrega uma única mensagem com link, sem duplicar ou e
     redis.set('chk_receitas_access:' + pedido,
       JSON.stringify({ ativo: true, slugs: ['receitas150', 'substituicoes', 'lista'] }));
     globalThis.fetch = async (url, opts) => {
-      if (url === 'https://redis.teste') {
+      const uri=String(url);
+      if (uri === 'https://redis.teste') {
         const [op, k, v, ...args] = JSON.parse(opts.body);
         let result = null;
         if (op === 'GET') result = redis.get(k) ?? null;
@@ -155,8 +158,13 @@ test('worker exige JWT e entrega uma única mensagem com link, sem duplicar ou e
         if (op === 'DEL') { redis.delete(k); result = 1; }
         return { ok: true, json: async () => ({ result }) };
       }
-      assert.ok(String(url).includes('/message/sendText/'), 'sem anexos');
-      messages.push(JSON.parse(opts.body));
+      if (uri.includes('.r2.cloudflarestorage.com/')) {
+        assert.equal(opts.headers.Range,'bytes=0-4');
+        return {status:206,arrayBuffer:async()=>Uint8Array.from([37,80,68,70,45]).buffer};
+      }
+      assert.ok(uri.startsWith('https://evolution.teste.com/message/'));
+      const route=uri.includes('/sendMedia/')?'media':'text';
+      messages.push({route,...JSON.parse(opts.body)});
       if (falharPrimeira) { falharPrimeira = false; return { ok: false, status: 503 }; }
       return { ok: true, status: 201 };
     };
@@ -166,25 +174,28 @@ test('worker exige JWT e entrega uma única mensagem com link, sem duplicar ou e
     assert.equal(status, 401);
     assert.equal(messages.length, 0);
 
-    const primeira = await executarEntregaWhatsApp(pedido);
+    const primeira = await executarEntregaWhatsApp(pedido, {aguardar: async()=>{}});
     assert.equal(primeira.ok, false);
     assert.equal(messages.length, 1);
     assert.equal(redis.has('chk_wa:' + pedido), false);
 
-    const segunda = await executarEntregaWhatsApp(pedido);
+    const segunda = await executarEntregaWhatsApp(pedido, {aguardar: async()=>{}});
     assert.equal(segunda.ok, true);
     assert.equal(redis.get('chk_wa:' + pedido), '1');
-    assert.equal(messages.length, 2);
-    assert.ok(messages.every(x => x.text.includes('materiais.html?t=')));
-    const terceira = await executarEntregaWhatsApp(pedido);
+    assert.equal(messages.filter(m=>m.route==='media').length,3);
+    assert.ok(messages.filter(m=>m.route==='media').every(m=>m.mimetype==='application/pdf' &&
+      new URL(m.media).hostname.endsWith('.r2.cloudflarestorage.com')));
+    assert.equal(messages.filter(m=>m.route==='text').length,3); // intro falhou, intro aceita, final
+    const anterior=messages.length;
+    const terceira = await executarEntregaWhatsApp(pedido, {aguardar: async()=>{}});
     assert.equal(terceira.ok, true);
-    assert.equal(messages.length, 2, 'worker idempotente');
+    assert.equal(messages.length, anterior, 'worker idempotente');
 
     redis.delete('chk_wa:' + pedido);
     redis.delete('chk_receitas_access:' + pedido); // reembolso
-    const revogado = await executarEntregaWhatsApp(pedido);
+    const revogado = await executarEntregaWhatsApp(pedido, {aguardar: async()=>{}});
     assert.equal(revogado.ok, true);
-    assert.equal(messages.length, 2);
+    assert.equal(messages.length, anterior);
   } finally {
     globalThis.fetch = previousFetch;
     restaurar(old);
