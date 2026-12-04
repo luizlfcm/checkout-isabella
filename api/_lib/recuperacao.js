@@ -42,7 +42,7 @@ export async function agendarRecuperacao(reg, situacao, pix = '', pedidoId = '')
 // 30min: ajuda; 6h: benefício; 24h: cupom 15% no guia (válido por 48h).
 // Sem falsas ofertas: o desconto real é calculado no backend pelo token assinado.
 async function agendarRecuperacaoReceitas(reg, situacao, pedidoId = '') {
-  if (!ligada() || process.env.RECUPERACAO_RECEITAS !== '1') return;
+  if (process.env.RECUPERACAO_RECEITAS !== '1') return;
   if (!pedidoId || !['pix','cartao'].includes(situacao)) return;
   try {
     if (await cmd(['GET', chaveParar(reg.email)])) return;
