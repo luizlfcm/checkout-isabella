@@ -44,7 +44,7 @@ export async function executarEntregaWhatsApp(id, { aguardar } = {}) {
 // Um único lembrete por comprador em 30 dias. Sem liberação de PDFs ou alteração no pedido.
 export async function executarLembreteWhatsAppReceitas(id) {
   if (process.env.RECUPERACAO_WHATSAPP_RECEITAS !== '1' ||
-      process.env.RECUPERACAO_RECEITAS !== '1' || process.env.RECUPERACAO === '0') {
+      process.env.RECUPERACAO_RECEITAS !== '1') {
     return { ok: true, motivo: 'lembrete desligado' };
   }
   const raw = await cmd(['GET', chaveRegistro(id)]);
