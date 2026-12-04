@@ -124,7 +124,9 @@
       el.classList.toggle('active', selected.has(b.id));
       el.setAttribute('aria-pressed', String(selected.has(b.id)));
       const state = el.querySelector('.toggle-label');
-      if (state) state.textContent = selected.has(b.id) ? '✓ Adicionado ao pedido' : 'Sim! Quero adicionar ao meu pedido';
+      if (state) {
+        state.textContent = selected.has(b.id) ? '✓ Adicionado ao pedido' : (b.cta || 'Quero adicionar ao pedido');
+      }
     }
     showSummary();
     if (bin) loadInstallments();
@@ -139,7 +141,7 @@
         ${capa(b)}
         <span class="bump-content"><h3>${escape(b.nome)}</h3><p>${escape(b.desc)}</p><span class="bump-price-kicker">Adicione por apenas</span><strong class="bump-price">+ ${brl(b.preco)}</strong></span>
       </span>
-      <span class="bump-select"><span class="bump-check" aria-hidden="true">✓</span><span class="toggle-label">Sim! Quero adicionar ao meu pedido</span></span>
+      <span class="bump-select"><span class="bump-check" aria-hidden="true">✓</span><span class="toggle-label">${escape(b.cta || 'Quero adicionar ao pedido')}</span></span>
     </button>`).join('');
     $('bumps-list').querySelectorAll('[data-bump]').forEach((el) => el.addEventListener('click', () => toggleBump(el.dataset.bump)));
   }
@@ -221,7 +223,7 @@
       // A bandeira e o valor determinam as condições. Nunca inventar juros ou parcelas.
       const quote = (Array.isArray(response) ? response : []).find((item) =>
         item.payment_method_id === paymentMethodId || item.payment_type_id === 'credit_card') || response?.[0];
-      const max = Math.max(1, Math.min(12, Number(cfg?.maxParcelas) || 12));
+      const max = Math.max(1, Math.min(3, Number(cfg?.maxParcelas) || 3));
       const options = (quote?.payer_costs || []).filter((c) =>
         Number.isInteger(c.installments) && c.installments >= 1 && c.installments <= max &&
         Number.isFinite(Number(c.installment_amount)) && Number(c.installment_amount) > 0 &&
@@ -350,7 +352,11 @@
     $('plan-chip').textContent = slug.toUpperCase();
     $('order-title').textContent = cfg.produto.nome;
     $('product-price').textContent = brl(basePrice());
-    $('inclusions').innerHTML = (cfg.produto.inclui || []).map((t) => `<span class="inc-item">${escape(t)}</span>`).join('');
+    // A garantia fica imediatamente abaixo do último benefício, após "Acesso vitalício aos materiais digitais".
+    $('inclusions').innerHTML = [
+      ...(cfg.produto.inclui || []).map((t) => `<span class="inc-item">${escape(t)}</span>`),
+      '<span class="inc-item inc-guarantee">Garantia de 7 dias · Pagamento único</span>',
+    ].join('');
     document.title = `${cfg.produto.nome} · Finalizar compra`;
     $('buyer-email').value = (query.get('email') || '').slice(0, 120);
     $('buyer-name').value = (query.get('nome') || '').slice(0, 65);
