@@ -51,6 +51,11 @@ test('order bumps mostram benefícios objetivos e CTAs específicos sem alterar 
   const js = readFileSync(new URL('../receitas.js', import.meta.url), 'utf8');
   assert.match(html, /Até 3x, com juros quando houver/);
   assert.match(js, /b\.cta/);
+  assert.match(js, /selected\.has\(b\.id\)/);
+  assert.match(js, /inc-item inc-guarantee/);
+  assert.ok(html.indexOf('class="purchase-benefits"') !== -1);
+  assert.ok(!html.includes('<li class="benefit-guarantee">🛡️ Garantia de 7 dias · Pagamento único</li>\n              </ul>'));
+  for (const b of produto.bumps) assert.match(b.desc, /\?/);
 });
 
 test('preços são fixados no servidor e não no navegador', () => {
