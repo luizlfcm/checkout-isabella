@@ -23,6 +23,12 @@ function response() {
 test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia os PDFs nomeados somente com confirmação', async () => {
   const before = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   const oldFetch = globalThis.fetch;
+  const oldSetTimeout = globalThis.setTimeout;
+  // Este teste integra o endpoint com mocks. Simula a passagem dos 7 segundos
+  // sem esperar 91 segundos reais; o teste unitário confere 7000 ms por pausa.
+  globalThis.setTimeout = (fn, ms, ...args) => ms === 7000
+    ? (queueMicrotask(() => fn(...args)), 0)
+    : oldSetTimeout(fn, ms, ...args);
   const store = new Map();
   const chamadas = [];
   const segredo = 'secret-for-testing-1234567890-abcdef-ghijkl';
@@ -142,11 +148,14 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.totalPdf, 3);
     const evo = chamadas.filter((x) => x.url.includes('/message/')).map((x) => JSON.parse(x.opt.body));
-    assert.equal(evo.length, 1);
+    assert.equal(evo.length, 5); // mensagem inicial + 3 PDFs + conclusão
     assert.equal(evo[0].number, '5511999990000');
-    assert.match(evo[0].text, /materiais\.html\?t=/);
     assert.match(evo[0].text, /TESTE DE ENTREGA/);
-    assert.equal(chamadas.filter(x => x.url.includes('/message/sendMedia/')).length, 0);
+    assert.match(evo[0].text, /3 arquivos PDF diretamente neste WhatsApp/);
+    assert.equal(chamadas.filter(x => x.url.includes('/message/sendMedia/')).length, 3);
+    const midiasBasico = chamadas.filter(x => x.url.includes('/message/sendMedia/')).map(x => JSON.parse(x.opt.body));
+    assert.ok(midiasBasico.every(x => x.mediatype === 'document' && x.mimetype === 'application/pdf'));
+    assert.ok(midiasBasico.every(x => new URL(x.media).hostname.endsWith('.r2.cloudflarestorage.com')));
     const emails = chamadas.filter((x) => x.url === 'https://api.resend.com/emails');
     assert.equal(emails.length, 1);
     const emailBody = JSON.parse(emails[0].opt.body);
@@ -168,9 +177,8 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.equal(emailBody.attachments[0].content.length > 10000, true);
     assert.equal((emailBody.html.match(/ABRIR E BAIXAR PDF/g) || []).length, 3);
 
-    // Simula a expiração da trava de uma hora e valida a entrega integral do
-    // Premium com os três bumps, sem cobrar nem misturar materiais de clientes.
-    store.delete('chk_teste_entrega:envio');
+    // A trava de uma hora foi removida do Preview: valida Premium + extras
+    // sem cobrar nem misturar materiais de clientes.
     res = response();
     await handler(request('enviar', true, 'AUTORIZO_O_ENVIO_DE_TESTE', {
       produto: 'receitas_premium', bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'],
@@ -180,16 +188,19 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.equal(res.body.plano, 'receitas_premium');
     assert.equal(res.body.bumps.length, 3);
     const enviados = chamadas.filter(x => x.url.includes('/message/sendText/')).map(x => JSON.parse(x.opt.body));
-    assert.equal(enviados.length, 2); // um link por pedido
-    assert.match(enviados[1].text, /12 materiais da sua compra/);
-    assert.match(enviados[1].text, /materiais\.html\?t=/);
-    assert.equal(chamadas.filter(x => x.url.includes('/message/sendMedia/')).length, 0);
+    assert.equal(enviados.length, 4); // intro e conclusão de cada pedido
+    assert.match(enviados[2].text, /12 arquivos PDF diretamente neste WhatsApp/);
+    assert.equal(chamadas.filter(x => x.url.includes('/message/sendMedia/')).length, 15);
+    const midiasPremium = chamadas.filter(x => x.url.includes('/message/sendMedia/')).slice(3).map(x => JSON.parse(x.opt.body));
+    assert.equal(midiasPremium.length, 12);
+    assert.ok(midiasPremium.every(x => x.media.includes('.r2.cloudflarestorage.com/')));
+    assert.ok(midiasPremium.every(x => /\.pdf$/.test(new URL(x.media).pathname)));
     const emailsPremium = chamadas.filter((x) => x.url === 'https://api.resend.com/emails');
     assert.equal(emailsPremium.length, 2);
     const corpoPremium = JSON.parse(emailsPremium[1].opt.body);
     assert.match(corpoPremium.subject, /Premium/);
     assert.equal((corpoPremium.html.match(/ABRIR E BAIXAR PDF/g) || []).length, 12);
-    assert.match(corpoPremium.html, /todos os 12 PDFs da seleção/i);
+    assert.match(corpoPremium.html, /12 PDFs da seleção/i);
     assert.match(corpoPremium.html, /Fibermaxxing/);
     assert.match(corpoPremium.html, /Pulso Saúde em Movimento/);
     assert.match(corpoPremium.html, /Equipe Pulso · Isabella Bianchi e Luiz Miranda/);
@@ -198,9 +209,9 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
 
     res = response();
     await handler(request('enviar', true, 'AUTORIZO_O_ENVIO_DE_TESTE'), res);
-    assert.equal(res.statusCode, 409);
-    assert.equal(chamadas.filter((x) => x.url === 'https://api.resend.com/emails').length, 2);
-    assert.equal(chamadas.filter((x) => x.url.includes('/message/sendMedia/')).length, 0);
+    assert.equal(res.statusCode, 200); // Preview permite novo teste após confirmação
+    assert.equal(chamadas.filter((x) => x.url === 'https://api.resend.com/emails').length, 3);
+    assert.equal(chamadas.filter((x) => x.url.includes('/message/sendMedia/')).length, 18);
 
     process.env.RECEITAS_ATIVAS = '1';
     res = response();
@@ -208,6 +219,7 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.equal(res.statusCode, 404);
   } finally {
     globalThis.fetch = oldFetch;
+    globalThis.setTimeout = oldSetTimeout;
     for (const [k, value] of Object.entries(before)) {
       if (value == null) delete process.env[k];
       else process.env[k] = value;
