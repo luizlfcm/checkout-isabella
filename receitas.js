@@ -210,6 +210,7 @@
     campo.disabled = true;
     campo.innerHTML = '<option value="">Consultando parcelas...</option>';
     $('installment-note').textContent = 'Consultando parcelas e juros diretamente no Mercado Pago...';
+    $('retry-installments').hidden = true;
     showSummary();
     try {
       const response = await mp.getInstallments({ amount: amount.toFixed(2), bin: binAtual, locale: 'pt-BR' });
@@ -233,6 +234,7 @@
       }).join('');
       campo.value = installments[Number(anterior)] ? anterior : String(options[0].installments);
       campo.disabled = false;
+      $('retry-installments').hidden = true;
       showSummary();
     } catch {
       if (seq !== installmentRequest || binAtual !== bin) return;
@@ -240,6 +242,7 @@
       campo.disabled = true;
       campo.innerHTML = '<option value="">Não foi possível consultar as parcelas</option>';
       $('installment-note').textContent = 'Não foi possível consultar as opções reais do cartão. Confira os dados ou tente novamente; você também pode pagar por Pix.';
+      $('retry-installments').hidden = false;
       showSummary();
     }
   }
@@ -355,6 +358,7 @@
     $('buyer-phone').addEventListener('input', phoneMask);
     $('card-cpf').addEventListener('input', cpfMask);
     $('card-installments').addEventListener('change', showSummary);
+    $('retry-installments').addEventListener('click', loadInstallments);
     $('buy-button').addEventListener('click', pay);
     $('copy-pix').addEventListener('click', copyPix);
     $('back-payment').addEventListener('click', () => visible('checkout-form'));
