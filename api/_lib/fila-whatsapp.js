@@ -15,6 +15,11 @@ export function destinoWhatsApp(id) {
   return base + '/api/processar-entrega/' + encodeURIComponent(id);
 }
 
+// O lembrete comercial usa a MESMA função Vercel, mas um destino assinado distinto.
+export function destinoRecuperacaoWhatsApp(id) {
+  return destinoWhatsApp(id) + '/recuperacao';
+}
+
 // JWT HS256 da Upstash, com dupla chave para permitir rotação. Verifica corpo
 // vazio exato (publicação sem PII) e URL original, sem confiar no Host recebido.
 export function assinaturaQStashValida(token, destino, corpo = '') {
