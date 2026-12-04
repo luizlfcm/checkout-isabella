@@ -138,13 +138,13 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
     const primeira = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
     assert.equal(primeira.enviado, false);
     assert.equal(chamadas.filter((x) => x.rota === 'media').length, 12);
-    assert.deepEqual(pausas, Array(11).fill(1500)); // Apenas entre os 12 anexos tentados.
+    assert.deepEqual(pausas, Array(13).fill(3000)); // Abertura, PDFs e fallback têm pausas.
     assert.ok(chamadas.filter((x) => x.rota === 'media').every((x) => x.mediatype === 'document' && x.mimetype === 'application/pdf' && x.media.endsWith('.pdf')));
     assert.ok(chamadas.some((x) => x.rota === 'text' && x.text.includes('não puderam ser anexados')));
     const segunda = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
     assert.equal(segunda.enviado, true);
     assert.equal(chamadas.filter((x) => x.rota === 'media').length, 13); // 12 iniciais + 1 pendente, sem duplicar 11 arquivos
-    assert.equal(pausas.length, 11); // Reenvio de um único PDF não causa espera.
+    assert.deepEqual(pausas, Array(14).fill(3000)); // Pausa entre PDF recuperado e mensagem final.
     assert.equal(chamadas.filter((x) => x.rota === 'text' && x.text.includes('Pagamento confirmado')).length, 1);
     assert.equal(chamadas.filter((x) => x.rota === 'text' && x.text.includes('Entrega concluída')).length, 1);
   } finally { globalThis.fetch = oldFetch; restore(oldEnv); }
