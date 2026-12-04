@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { PRODUTOS, calcular } from '../api/_lib/produtos.js';
 import { ARQUIVOS, arquivosDaCompra, entregaPronta, chaveObjetoR2, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas, enviarWhatsAppReceitas, urlPdfVerificadaR2 } from '../api/_lib/receitas.js';
 import pagar from '../api/pagar.js';
+import config from '../api/config.js';
 import webhook from '../api/mp-webhook.js';
 
 const keep = (keys) => Object.fromEntries(keys.map((k) => [k, process.env[k]]));
@@ -22,6 +23,36 @@ test('preços são fixados no servidor e não no navegador', () => {
   assert.equal(calcular('receitas_premium', ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30']).centavos, 6160);
   assert.equal(calcular('receitas_essencial', ['combo_air_sobremesas']).centavos, 1999);
   assert.equal(calcular('não-existe'), null);
+});
+
+test('somente no Preview: Premium e bumps R$ 0,01 sem afetar FIRME, Production ou habilitar vendas', async () => {
+  const env = keep(['VERCEL_ENV', 'PRECO_TESTE_CENTAVOS', 'RECEITAS_ATIVAS']);
+  try {
+    delete process.env.PRECO_TESTE_CENTAVOS;
+    process.env.VERCEL_ENV = 'preview';
+    process.env.RECEITAS_ATIVAS = '0';
+    const extras = ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'];
+    assert.equal(calcular('receitas_premium', extras).centavos, 4);
+    assert.equal(calcular('receitas_premium', []).centavos, 1);
+    assert.equal(calcular('receitas_essencial', extras).centavos, 2002);
+    assert.equal(calcular('receitas_essencial', []).centavos, 1999);
+    const firmePrice = calcular('firme', []).centavos;
+    assert.equal(firmePrice > 1, true, 'FIRME mantém seus preços');
+    const response = {statusCode: 0, body: null,
+      setHeader() { return this; },
+      status(n) {this.statusCode = n; return this;},
+      json(x) {this.body = x; return this;}};
+    await config({query:{p:'receitas_premium'}}, response);
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.checkoutAtivo, false, 'vendas continuam bloqueadas');
+    assert.equal(response.body.produto.preco, 0.01);
+    assert.equal(response.body.produto.bumps.length, 3);
+    assert.ok(response.body.produto.bumps.every(b => b.preco === 0.01));
+    assert.equal(calcular('receitas_premium', extras).itens.reduce((sum,i)=>sum+Math.round(i.valor*100),0),4);
+    process.env.VERCEL_ENV = 'production';
+    assert.equal(calcular('receitas_premium', extras).centavos, 6160);
+    assert.equal(calcular('firme', []).centavos, firmePrice);
+  } finally {restore(env);}
 });
 
 test('cada extra é cobrado uma vez sem combo, mesmo com ID antigo', () => {
