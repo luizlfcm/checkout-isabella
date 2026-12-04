@@ -109,12 +109,13 @@ ${miolo}
 
 async function enviarEntregaReceitas(reg,orderId) {
   const arquivos=arquivosDaCompra(reg.produto,reg.bumps);
-  // Apenas e-mails de homologação do Preview protegido: links diretos R2 com
-  // validade de 24 h, sem precisar da conta Vercel e sem expor bypass secret.
-  // Compras reais continuam usando os links pessoais renováveis do checkout.
+  // O Preview exige autenticação Vercel. Para a compra real controlada no
+  // Preview (RECEITAS_ATIVAS=1), enviar links diretos R2 válidos por 24h
+  // sem expor bypass nem depender de login. Production preserva links pessoais.
   const linksTemporarios=process.env.VERCEL_ENV==='preview' &&
-    process.env.MP_MODO_TESTE==='1' && process.env.RECEITAS_ATIVAS!=='1' &&
-    (reg.testeEntrega===true||reg.testeHomologacao===true);
+    (process.env.RECEITAS_ATIVAS==='1' ||
+      (process.env.MP_MODO_TESTE==='1' && process.env.RECEITAS_ATIVAS!=='1' &&
+        (reg.testeEntrega===true||reg.testeHomologacao===true)));
   const links=arquivos.map(a=>({...a,url:linksTemporarios
     ? assinarUrlR2(a.slug,new Date(),86400) : linkArquivo(orderId,a.slug)}));
   if(!orderId||links.some(a=>!a.url))return {enviado:false,motivo:'links de entrega incompletos'};
@@ -165,7 +166,7 @@ async function enviarEntregaReceitas(reg,orderId) {
   <strong style="font-size:14px;color:#071C36">Como aproveitar seus materiais</strong>
   <p style="font-size:13px;line-height:1.75;color:#475569;margin:9px 0 0">1. Clique em <strong>Abrir e baixar PDF</strong> no conteúdo desejado.<br>2. Salve o arquivo no celular ou computador.<br>3. Consulte suas receitas e planejamentos quando precisar.</p>
   </td></tr></table>
-  <p style="margin:20px 0 0;color:#475569;font-size:13px;line-height:1.75">${teste?'Confira se todos os PDFs abrem corretamente nos seus dispositivos.':'Este e-mail foi enviado para o endereço informado na compra. Guarde-o: os links são pessoais e dão acesso aos seus materiais digitais.'}</p>
+  <p style="margin:20px 0 0;color:#475569;font-size:13px;line-height:1.75">${teste?'Confira se todos os PDFs abrem corretamente nos seus dispositivos.':linksTemporarios?'Homologação no Preview: os links deste e-mail expiram em 24 horas. Salve seus PDFs no celular e confira os documentos enviados pelo WhatsApp.':'Este e-mail foi enviado para o endereço informado na compra. Guarde-o: os links são pessoais e dão acesso aos seus materiais digitais.'}</p>
   <p style="margin:13px 0 0;color:#64748B;font-size:12px;line-height:1.7"><strong>Entrega em dois canais:</strong> você recebe os ${links.length} PDFs da seleção, incluindo bônus e extras, como documentos separados pelo WhatsApp. Neste e-mail estão os links individuais para baixar cada arquivo PDF completo. O produto é digital; não inclui refeições prontas.</p>
   <p style="margin:22px 0 0;font-size:14px;color:#071C36"><strong>Com carinho,</strong><br>Equipe Pulso · Isabella Bianchi e Luiz Miranda</p>`;
   const texto=`Olá${primeiro?', '+primeiro:''}!\n${teste?(sandbox?'HOMOLOGAÇÃO SANDBOX. Nenhum valor real foi cobrado.':'TESTE TÉCNICO. Nenhuma compra ou cobrança foi realizada.'):'Seu pagamento foi confirmado.'}\n${titulo} — ${links.length} PDFs disponíveis.\n\n${links.map(a=>`${a.nome}\n${a.url}`).join('\n\n')}\n\n${linksTemporarios?'Links diretos de teste do R2 expiram em 24 horas; não são links permanentes.':teste?(sandbox?'Links de homologação não possuem prazo automático de 48 horas.':'Links de teste expiram em 48 horas.'):'Guarde este e-mail para acessar seus materiais.'}\nSuporte: suporte@isabellabianchi.com.br`;
