@@ -189,7 +189,7 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     const corpoPremium = JSON.parse(emailsPremium[1].opt.body);
     assert.match(corpoPremium.subject, /Premium/);
     assert.equal((corpoPremium.html.match(/ABRIR E BAIXAR PDF/g) || []).length, 12);
-    assert.match(corpoPremium.html, /Todos os 12 materiais da sua seleção/);
+    assert.match(corpoPremium.html, /todos os 12 PDFs da seleção/i);
     assert.match(corpoPremium.html, /Fibermaxxing/);
     assert.match(corpoPremium.html, /Pulso Saúde em Movimento/);
     assert.match(corpoPremium.html, /Equipe Pulso · Isabella Bianchi e Luiz Miranda/);
