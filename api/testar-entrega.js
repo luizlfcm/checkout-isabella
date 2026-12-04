@@ -144,9 +144,8 @@ export default async function handler(req, res) {
   const checagem = await verificar();
   if (!checagem.ok) return res.status(412).json({ error: 'Há uma conexão ou arquivo pendente.', checagem });
 
-  // Uma execução por hora, mesmo com cliques repetidos ou solicitações concorrentes.
-  const trava = await cmd(['SET', 'chk_teste_entrega:envio', '1', 'NX', 'EX', '3600']);
-  if (trava !== 'OK') return res.status(409).json({ error: 'Já houve um teste recentemente. Aguarde uma hora.' });
+  // Homologação manual: sem bloqueio de 1 hora entre envios. 
+  // Mantidas autenticação por segredo, confirmação explícita, destinos restritos e vendas desativadas.
 
   const destino = destinatarios();
   const orderId = `TESTE${randomBytes(16).toString('hex')}`;
