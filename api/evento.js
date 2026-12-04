@@ -51,7 +51,7 @@ export default async function handler(req, res) {
     const testCode = process.env[`META_TEST_CODE_${envId(id)}`] || process.env.META_TEST_CODE;
     if (testCode) body.test_event_code = testCode;
 
-    const r = await fetch(`https://graph.facebook.com/v19.0/${pixel}/events?access_token=${encodeURIComponent(tok)}`, {
+    const r = await fetch(`https://graph.facebook.com/v26.0/${pixel}/events?access_token=${encodeURIComponent(tok)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     if (!r.ok) {
