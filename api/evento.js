@@ -22,7 +22,7 @@ export default async function handler(req, res) {
     if (!p || !PERMITIDOS.has(evento) || !/^[A-Za-z0-9_-]{6,60}$/.test(eid)) return res.status(204).end();
 
     const pixel = metaPixelId(id);
-    const tok = process.env[`META_CAPI_TOKEN_${envId(id)}`] || process.env.META_CAPI_TOKEN;
+    const tok = process.env[`META_CAPI_TOKEN_${envId(id)}`] || (id.startsWith('receitas_') ? process.env.META_CAPI_TOKEN_RECEITAS : '') || process.env.META_CAPI_TOKEN;
     if (!pixel || !tok) return res.status(204).end();
 
     const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
@@ -51,7 +51,7 @@ export default async function handler(req, res) {
     const testCode = process.env[`META_TEST_CODE_${envId(id)}`] || process.env.META_TEST_CODE;
     if (testCode) body.test_event_code = testCode;
 
-    const r = await fetch(`https://graph.facebook.com/v19.0/${pixel}/events?access_token=${encodeURIComponent(tok)}`, {
+    const r = await fetch(`https://graph.facebook.com/v26.0/${pixel}/events?access_token=${encodeURIComponent(tok)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     if (!r.ok) {
