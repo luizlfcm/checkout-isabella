@@ -177,7 +177,7 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
       x.media.includes('X-Amz-Signature=') && !x.media.includes('pagamento.exemplo.com.br')),
       'Evolution deve receber URL direta assinada do R2, nunca URL protegida Vercel');
     assert.deepEqual(pausas, Array(13).fill(3000)); // Abertura, PDFs e fallback têm pausas.
-    assert.ok(chamadas.filter((x) => x.rota === 'media').every((x) => x.mediatype === 'document' && x.mimetype === 'application/pdf' && x.media.endsWith('.pdf')));
+    assert.ok(chamadas.filter((x) => x.rota === 'media').every((x) => x.mediatype === 'document' && x.mimetype === 'application/pdf' && /\.pdf\?X-Amz-Algorithm=/.test(x.media)));
     assert.ok(chamadas.some((x) => x.rota === 'text' && x.text.includes('não puderam ser anexados')));
     const segunda = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
     assert.equal(segunda.enviado, true);
