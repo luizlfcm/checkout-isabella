@@ -6,6 +6,8 @@ import { salvarRegistro, processarPedido, statusSimples, statusDetalhado, regist
 import { agendarRecuperacao } from './_lib/recuperacao.js';
 import { ehReceitas, entregaPronta } from './_lib/receitas.js';
 import { limiteParcelas } from './_lib/parcelamento.js';
+import { validarCupomReceitas, aplicarCupomReceitas, chaveCompradorReceitas } from './_lib/desconto-recuperacao.js';
+import { cmd } from './_lib/redis.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -16,7 +18,7 @@ export default async function handler(req, res) {
   }
   const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
 
-  const calc = calcular(String(b.produto || ''), Array.isArray(b.bumps) ? b.bumps : [], b.saida === true, String(b.avulso || ''));
+  let calc = calcular(String(b.produto || ''), Array.isArray(b.bumps) ? b.bumps : [], b.saida === true, String(b.avulso || ''));
   if (!calc) return res.status(400).json({ error: 'Produto inválido.' });
   if (ehReceitas(b.produto) && !entregaPronta(b.produto, calc.bumps)) {
     return res.status(503).json({ error: 'Checkout em configuração. Por favor, tente novamente mais tarde.' });
@@ -24,6 +26,15 @@ export default async function handler(req, res) {
 
   const email = String(b.email || '').trim().toLowerCase();
   if (!EMAIL_RE.test(email) || email.length > 120) return res.status(400).json({ error: 'Confira o e-mail digitado.' });
+  if (b.cupom) {
+    const valido = process.env.RECUPERACAO_RECEITAS === '1' &&
+      validarCupomReceitas(String(b.cupom), String(b.produto || ''), email);
+    if (!valido) return res.status(400).json({ error: 'O desconto expirou ou pertence a outro e-mail. Abra o checkout sem o cupom.' });
+    if (await cmd(['GET', chaveCompradorReceitas(String(b.produto), email)])) {
+      return res.status(400).json({ error: 'Este benefício já foi usado por este comprador.' });
+    }
+    calc = aplicarCupomReceitas(calc);
+  }
   // Nome: o digitado no passo 1; se vazio, o do cartão. Limpo e com iniciais maiúsculas.
   const nomeBruto = String(b.nome || (b.card && b.card.nome) || '').replace(/[^\p{L}\s'.-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
   const nome = nomeBruto.toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, c) => a + c.toUpperCase());
@@ -95,7 +106,7 @@ export default async function handler(req, res) {
   const fbcFinal = b.fbc || (atrib.fbclid ? `fb.1.${Date.now()}.${atrib.fbclid}` : '');
   const reg = {
     atrib, whatsapp,
-    produto: String(b.produto), avulso: calc.avulso ? calc.avulso.id : '', email, nome, flags: calc.flags, bumps: calc.bumps, itens: calc.itens, valor: calc.valor, metodo, parcelas, desconto: calc.saida ? 'saida10' : '',
+    produto: String(b.produto), avulso: calc.avulso ? calc.avulso.id : '', email, nome, flags: calc.flags, bumps: calc.bumps, itens: calc.itens, valor: calc.valor, metodo, parcelas, desconto: calc.descontoRecuperacao ? 'recuperacao15' : calc.saida ? 'saida10' : '',
     fbp: b.fbp || '', fbc: fbcFinal, ip: fwd, ua: String(req.headers['user-agent'] || '').slice(0, 250),
     url: String(req.headers.referer || '').slice(0, 250),
     criadoEm: new Date().toISOString(),
@@ -112,14 +123,14 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, id: data.id, status: 'aprovado' });
     }
     if (st === 'falhou' || ['rejected', 'failed'].includes(String(pay.status).toLowerCase())) {
-      await agendarRecuperacao(reg, 'cartao'); // vale para todos os produtos e links avulsos (RECUPERACAO=0 desliga)
+      await agendarRecuperacao(reg, 'cartao', '', data.id); // vale para todos os produtos e links avulsos (RECUPERACAO=0 desliga)
       return res.status(402).json({ error: mensagemRecusa(pay.status_detail) });
     }
     return res.status(200).json({ ok: true, id: data.id, status: 'pendente' }); // em análise: o polling acompanha
   }
 
   const pm = pay.payment_method || {};
-  await agendarRecuperacao(reg, 'pix', pm.qr_code || ''); // vale para todos os produtos e links avulsos (RECUPERACAO=0 desliga)
+  await agendarRecuperacao(reg, 'pix', pm.qr_code || '', data.id); // vale para todos os produtos e links avulsos (RECUPERACAO=0 desliga)
   return res.status(200).json({
     ok: true, id: data.id, status: 'pendente', valor: calc.valor,
     pix: { copiaECola: pm.qr_code || '', qrBase64: pm.qr_code_base64 || '', link: pm.ticket_url || '' },
