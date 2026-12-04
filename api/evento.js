@@ -7,6 +7,16 @@ import { PRODUTOS, envId, metaPixelId } from './_lib/produtos.js';
 const PERMITIDOS = new Set(['PageView', 'ViewContent', 'Lead', 'InitiateCheckout', 'AddPaymentInfo']);
 const sha = (v) => createHash('sha256').update(String(v).trim().toLowerCase()).digest('hex');
 
+// O link de recuperação pode ter e-mail e cupom pessoal em query. Nunca enviar
+// esses dados em event_source_url da CAPI das receitas; preservar só origem e rota.
+export function urlSemDadosDeCompra(valor) {
+  try {
+    const u = new URL(String(valor || ''));
+    if (u.protocol !== 'https:') return undefined;
+    return (u.origin + u.pathname).slice(0, 300);
+  } catch { return undefined; }
+}
+
 export default async function handler(req, res) {
   // A PV e o quiz ficam em outro domínio e chamam esta rota (beacon text/plain, sem preflight).
   res.setHeader('Access-Control-Allow-Origin', process.env.QUIZ_ORIGIN || '*');
@@ -40,7 +50,9 @@ export default async function handler(req, res) {
       event_time: Math.floor(Date.now() / 1000),
       event_id: eid,
       action_source: 'website',
-      event_source_url: String(b.url || req.headers.referer || '').slice(0, 300) || undefined,
+      event_source_url: id.startsWith('receitas_')
+        ? urlSemDadosDeCompra(b.url || req.headers.referer)
+        : String(b.url || req.headers.referer || '').slice(0, 300) || undefined,
       user_data: user,
     };
     const valor = Number(b.valor);
