@@ -144,7 +144,7 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     const evo = chamadas.filter((x) => x.url.includes('/message/')).map((x) => JSON.parse(x.opt.body));
     assert.equal(evo.length, 1);
     assert.equal(evo[0].number, '5511999990000');
-    assert.match(evo[0].text, /materiais.html?t=/);
+    assert.match(evo[0].text, /materiais\.html\?t=/);
     assert.match(evo[0].text, /TESTE DE ENTREGA/);
     assert.equal(chamadas.filter(x => x.url.includes('/message/sendMedia/')).length, 0);
     const emails = chamadas.filter((x) => x.url === 'https://api.resend.com/emails');
@@ -182,7 +182,7 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     const enviados = chamadas.filter(x => x.url.includes('/message/sendText/')).map(x => JSON.parse(x.opt.body));
     assert.equal(enviados.length, 2); // um link por pedido
     assert.match(enviados[1].text, /12 materiais da sua compra/);
-    assert.match(enviados[1].text, /materiais.html?t=/);
+    assert.match(enviados[1].text, /materiais\.html\?t=/);
     assert.equal(chamadas.filter(x => x.url.includes('/message/sendMedia/')).length, 0);
     const emailsPremium = chamadas.filter((x) => x.url === 'https://api.resend.com/emails');
     assert.equal(emailsPremium.length, 2);
