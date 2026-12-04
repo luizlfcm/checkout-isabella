@@ -125,8 +125,7 @@
       el.setAttribute('aria-pressed', String(selected.has(b.id)));
       const state = el.querySelector('.toggle-label');
       if (state) {
-        const item = cfg.produto.bumps.find((b) => b.id === id);
-        state.textContent = selected.has(id) ? '✓ Adicionado ao pedido' : (item?.cta || 'Quero adicionar ao pedido');
+        state.textContent = selected.has(b.id) ? '✓ Adicionado ao pedido' : (b.cta || 'Quero adicionar ao pedido');
       }
     }
     showSummary();
@@ -353,7 +352,11 @@
     $('plan-chip').textContent = slug.toUpperCase();
     $('order-title').textContent = cfg.produto.nome;
     $('product-price').textContent = brl(basePrice());
-    $('inclusions').innerHTML = (cfg.produto.inclui || []).map((t) => `<span class="inc-item">${escape(t)}</span>`).join('');
+    // A garantia fica imediatamente abaixo do último benefício, após "Acesso vitalício aos materiais digitais".
+    $('inclusions').innerHTML = [
+      ...(cfg.produto.inclui || []).map((t) => `<span class="inc-item">${escape(t)}</span>`),
+      '<span class="inc-item inc-guarantee">Garantia de 7 dias · Pagamento único</span>',
+    ].join('');
     document.title = `${cfg.produto.nome} · Finalizar compra`;
     $('buyer-email').value = (query.get('email') || '').slice(0, 120);
     $('buyer-name').value = (query.get('nome') || '').slice(0, 65);
