@@ -6,6 +6,8 @@
   const slug = location.pathname.split('/').filter(Boolean)[1] || '';
   const produto = ['essencial', 'premium'].includes(slug) ? `receitas_${slug}` : '';
   const query = new URLSearchParams(location.search);
+  const cupomLink = (query.get('cupom') || '').slice(0, 700);
+  const emailLink = (query.get('email') || '').trim().toLowerCase();
   const brl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const onlyDigits = (v) => String(v || '').replace(/\D/g, '');
   const escape = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -276,6 +278,7 @@
     if (metodo === 'card' && !installments[Number($('card-installments').value)]) {
       return 'Consulte e escolha um parcelamento válido antes de pagar.';
     }
+    if (cfg?.cupomAtivo && email !== emailLink) return 'Este desconto é exclusivo do e-mail que recebeu a oferta. Use o e-mail original ou abra o checkout sem cupom.';
     buyerEmail = email; buyerPhone = number;
     return '';
   }
@@ -289,6 +292,7 @@
     showSummary();
     const body = {
       produto, nome: $('buyer-name').value.trim(), email: buyerEmail, whatsapp: buyerPhone,
+      ...(cfg.cupomAtivo ? { cupom: cupomLink } : {}),
       metodo, bumps: [...selected], tentativa: retryKey,
       atrib, fbp: readCookie('_fbp'), fbc: fbc(),
     };
@@ -344,7 +348,12 @@
   async function init() {
     if (!produto) { fail('Este link não corresponde a um plano. Volte à página de vendas e escolha sua oferta.'); return; }
     try {
-      const response = await fetch(`/api/config?p=${encodeURIComponent(produto)}`, { cache: 'no-store' });
+      const params = new URLSearchParams({ p: produto });
+      if (cupomLink && emailLink) {
+        params.set('cupom', cupomLink);
+        params.set('email', emailLink);
+      }
+      const response = await fetch('/api/config?' + params.toString(), { cache: 'no-store' });
       if (!response.ok) throw new Error('Configuração não encontrada');
       cfg = await response.json();
     } catch { fail('Não conseguimos preparar o checkout. Tente novamente mais tarde.'); return; }
@@ -352,6 +361,7 @@
     $('plan-chip').textContent = slug.toUpperCase();
     $('order-title').textContent = cfg.produto.nome;
     $('product-price').textContent = brl(basePrice());
+    $('recovery-discount').hidden = !cfg.cupomAtivo;
     // A garantia fica imediatamente abaixo do último benefício, após "Acesso vitalício aos materiais digitais".
     $('inclusions').innerHTML = [
       ...(cfg.produto.inclui || []).map((t) => `<span class="inc-item">${escape(t)}</span>`),
