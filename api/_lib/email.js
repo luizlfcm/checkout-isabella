@@ -111,7 +111,8 @@ async function enviarEntregaReceitas(reg,orderId) {
   const arquivos=arquivosDaCompra(reg.produto,reg.bumps);
   const links=arquivos.map(a=>({...a,url:linkArquivo(orderId,a.slug)}));
   if(!orderId||links.some(a=>!a.url))return {enviado:false,motivo:'links de entrega incompletos'};
-  const teste=reg.testeEntrega===true;
+  const teste=reg.testeEntrega===true||reg.testeHomologacao===true;
+  const sandbox=reg.testeHomologacao===true;
   const primeiro=primeiroNome(reg.nome);
   const titulo=reg.produto==='receitas_premium'?'150 Almoços Fitness Premium':'150 Almoços Fitness Essencial';
   const grupos=[
@@ -138,10 +139,10 @@ async function enviarEntregaReceitas(reg,orderId) {
     return `<h2 style="font-size:13px;line-height:1.5;letter-spacing:0.3px;color:#071C36;margin:28px 0 11px">${esc(grupo.titulo)}</h2>
     <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #EAEFF1;border-radius:12px;border-collapse:separate;background-color:#FCFDFD">${linhas}</table>`;
   }).join('');
-  const avisoTeste=teste?`<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 24px;background-color:#FFF4D9;border:1px solid #E5C778;border-radius:10px"><tr><td style="padding:15px 16px;font-size:13px;line-height:1.7;color:#6B4A12"><strong>TESTE TÉCNICO DE ENTREGA</strong><br>Nenhuma compra foi realizada e nenhum valor foi cobrado. Os links deste teste expiram em 48 horas.</td></tr></table>`:'';
+  const avisoTeste=teste?`<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 24px;background-color:#FFF4D9;border:1px solid #E5C778;border-radius:10px"><tr><td style="padding:15px 16px;font-size:13px;line-height:1.7;color:#6B4A12"><strong>${sandbox?'HOMOLOGAÇÃO SANDBOX — SEM VENDA REAL':'TESTE TÉCNICO DE ENTREGA'}</strong><br>${sandbox?'Pagamento simulado usando credenciais de teste do Mercado Pago. Nenhuma cobrança real foi realizada. Links de homologação sem expiração automática.':'Nenhuma compra foi realizada e nenhum valor foi cobrado. Os links deste teste expiram em 48 horas.'}</td></tr></table>`:'';
   const miolo=`${avisoTeste}
   <p style="font-size:17px;line-height:1.5;margin:0 0 12px;color:#071C36"><strong>Olá${primeiro?', '+esc(primeiro):''}! 💚</strong></p>
-  <p style="font-size:15px;line-height:1.75;margin:0 0 20px;color:#425466">${teste?'Preparamos esta entrega para validar seus materiais.':'Seu pagamento foi confirmado e seus materiais estão liberados. Obrigada por confiar na Pulso!'} Você pode acessar cada PDF pelos botões abaixo.</p>
+  <p style="font-size:15px;line-height:1.75;margin:0 0 20px;color:#425466">${teste?(sandbox?'Este é um pedido de homologação sandbox, sem cobrança real.':'Preparamos esta entrega para validar seus materiais.'):'Seu pagamento foi confirmado e seus materiais estão liberados. Obrigada por confiar na Pulso!'} Você pode acessar cada PDF pelos botões abaixo.</p>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#F1F5F7;border:1px solid #E0E8ED;border-radius:12px"><tr>
   <td style="padding:18px 20px">
     <span style="font-size:29px;line-height:1;color:#071C36;font-weight:bold">${links.length}</span>
@@ -160,7 +161,7 @@ async function enviarEntregaReceitas(reg,orderId) {
   <p style="margin:20px 0 0;color:#475569;font-size:13px;line-height:1.75">${teste?'Confira se todos os PDFs abrem corretamente nos seus dispositivos.':'Este e-mail foi enviado para o endereço informado na compra. Guarde-o: os links são pessoais e dão acesso aos seus materiais digitais.'}</p>
   <p style="margin:13px 0 0;color:#64748B;font-size:12px;line-height:1.7">Os PDFs também são enviados como documentos pelo WhatsApp. O produto é digital; não inclui refeições prontas.</p>
   <p style="margin:22px 0 0;font-size:14px;color:#071C36"><strong>Com carinho,</strong><br>Equipe Pulso · Isabella Bianchi e Luiz Miranda</p>`;
-  const texto=`Olá${primeiro?', '+primeiro:''}!\n${teste?'TESTE TÉCNICO. Nenhuma compra ou cobrança foi realizada.':'Seu pagamento foi confirmado.'}\n${titulo} — ${links.length} PDFs disponíveis.\n\n${links.map(a=>`${a.nome}\n${a.url}`).join('\n\n')}\n\n${teste?'Links de teste expiram em 48 horas.':'Guarde este e-mail para acessar seus materiais.'}\nSuporte: suporte@isabellabianchi.com.br`;
+  const texto=`Olá${primeiro?', '+primeiro:''}!\n${teste?(sandbox?'HOMOLOGAÇÃO SANDBOX. Nenhum valor real foi cobrado.':'TESTE TÉCNICO. Nenhuma compra ou cobrança foi realizada.'):'Seu pagamento foi confirmado.'}\n${titulo} — ${links.length} PDFs disponíveis.\n\n${links.map(a=>`${a.nome}\n${a.url}`).join('\n\n')}\n\n${teste?(sandbox?'Links de homologação não possuem prazo automático de 48 horas.':'Links de teste expiram em 48 horas.'):'Guarde este e-mail para acessar seus materiais.'}\nSuporte: suporte@isabellabianchi.com.br`;
   return resend(reg.email,`${teste?'[TESTE] ':''}${titulo} — seus materiais estão liberados`,
     molduraReceitas(teste?'Entrega de teste: materiais disponíveis':'Seus materiais estão liberados!',miolo,{teste}),
     texto,'','suporte@isabellabianchi.com.br',anexosMarcaPulso());

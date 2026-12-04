@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Homologação integrada · Pulso</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;color:#071C36;background:#F4F1E9}
+*{box-sizing:border-box}body{margin:0;padding:22px 14px}
+main{max-width:620px;margin:18px auto;padding:clamp(22px,5vw,38px);background:#fff;border-radius:22px;box-shadow:0 18px 40px #0c2a391a}
+.marca{font-weight:800;letter-spacing:.13em;font-size:12px;color:#168B52}h1{font-size:clamp(25px,5vw,33px);line-height:1.14}
+p{line-height:1.65;color:#405263}.aviso{border-left:4px solid #D6A542;padding:16px;background:#FFF8EC;border-radius:9px;font-size:14px}
+label{display:block;font-weight:700;margin:22px 0 8px}input[type=password]{width:100%;border:1px solid #c9d3da;border-radius:12px;padding:15px;font-size:16px}
+.check{display:flex;gap:12px;align-items:flex-start;margin:18px 0}.check input{margin-top:5px}
+button{background:#168B52;color:white;border:0;border-radius:12px;padding:16px;width:100%;font-size:16px;font-weight:800;cursor:pointer}
+button:disabled{opacity:.5;cursor:wait}#saida{margin-top:20px;background:#edf4f2;padding:16px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:80px;line-height:1.55}
+</style></head>
+<body><main>
+<div class="marca">PULSO · APENAS PREVIEW</div>
+<h1>Homologação integrada do checkout</h1>
+<p>Verifique o pagamento Pix sandbox do Mercado Pago e o processamento da entrega de 12 PDFs por e-mail, fila QStash e WhatsApp.</p>
+<div class="aviso"><strong>Não é uma venda:</strong> um pedido será criado exclusivamente no ambiente de testes do Mercado Pago, com dados fictícios. Não existe cobrança real. Os materiais serão enviados de verdade somente aos destinatários de teste cadastrados na Vercel. O checkout comercial continuará desativado. Limite: um teste por hora.</div>
+<label for="senha">Chave privada TESTE_ENTREGA_SECRET do Preview</label>
+<input id="senha" type="password" autocomplete="off" spellcheck="false" placeholder="Somente sua chave de homologação">
+<label class="check"><input id="confirmar" type="checkbox"> <span>Autorizo a criação de um pedido sandbox e o envio real dos materiais exclusivamente para meus contatos de teste.</span></label>
+<button id="executar">Iniciar homologação sandbox</button>
+<div id="saida" role="status" aria-live="polite">Nenhum pedido de teste iniciado.</div>
+<script>
+const btn=document.getElementById('executar'),saida=document.getElementById('saida');
+const senha=document.getElementById('senha'),check=document.getElementById('confirmar');
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+async function chamar(body){
+ const response=await fetch('/api/testar-fluxo',{method:'POST',headers:{'Content-Type':'application/json','x-test-secret':senha.value},body:JSON.stringify(body),cache:'no-store'});
+ const data=await response.json().catch(()=>({error:'Resposta não reconhecida'}));
+ if(!response.ok)throw Error(data.error||'Erro de homologação');
+ return data;
+}
+btn.addEventListener('click',async()=>{
+ if(!senha.value.trim()){saida.textContent='Informe sua chave TESTE_ENTREGA_SECRET.';return}
+ if(!check.checked){saida.textContent='Confirme que autoriza o teste sandbox e as mensagens para os destinatários previamente cadastrados.';return}
+ btn.disabled=true;
+ saida.textContent='Criando pedido fictício no Mercado Pago sandbox...';
+ let order=null;
+ try{
+  order=await chamar({acao:'iniciar',confirmacao:'AUTORIZO_SANDBOX_E_ENVIO_TESTE'});
+  saida.textContent='Pedido sandbox registrado: '+order.id+'\nStatus inicial: '+order.status+'\nVerificando pagamento e entrega...';
+  for(let i=0;i<36;i++){
+   await delay(4000);
+   try{
+    const status=await chamar({acao:'consultar',id:order.id,prova:order.prova});
+    saida.textContent='PEDIDO SANDBOX (sem cobrança real): '+order.id+
+      '\nPagamento no MP: '+status.pagamento+
+      '\nE-mail solicitado ao Resend: '+(status.emailSolicitado?'SIM':'PENDENTE')+
+      '\nFila QStash agendada: '+(status.filaQStash?'SIM':'PENDENTE')+
+      '\n12 PDFs aceitos pela Evolution: '+(status.whatsappAceito?'SIM':'PENDENTE')+
+      '\n\n'+(status.concluido?'✅ Etapas técnicas concluídas. Confira o e-mail e os 12 PDFs no WhatsApp.':'Acompanhando processamento no Preview...');
+    if(status.concluido)return;
+   }catch(e){saida.textContent='Pedido sandbox: '+order.id+'\nConsulta pendente: '+e.message+'\nNão inicie outro pedido: a verificação pode ser repetida.';}
+  }
+  saida.textContent+='\n\nTempo de consulta encerrado. Verifique a Vercel/QStash. Não execute novamente o teste.';
+ }catch(e){saida.textContent='⚠️ '+e.message+(order?'\nPedido de teste: '+order.id:'');}
+ finally{btn.disabled=false;btn.textContent='Não repetir sem verificar os logs';btn.disabled=true;}
+});
+</script></main></body></html>

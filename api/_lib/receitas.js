@@ -158,7 +158,9 @@ export function mensagemWhatsAppReceitas(reg, orderId) {
   const nome = String(reg.nome || '').trim().split(/\s+/)[0].replace(/[\r\n*~_`]/g, '').slice(0, 35) || 'tudo bem';
   const plano = reg.produto === 'receitas_premium' ? 'Premium' : 'Essencial';
   const teste = reg.testeEntrega === true;
-  const abertura = teste
+  const sandbox = reg.testeHomologacao === true;
+  const abertura = sandbox ? '🧪 *HOMOLOGAÇÃO SANDBOX — SEM VENDA REAL*\nO pagamento foi simulado com credenciais de teste do Mercado Pago. *Nenhum valor real foi cobrado.*'
+    : teste
     ? '🧪 *TESTE DE ENTREGA*\nEsta é uma verificação técnica. *Nenhuma compra foi realizada e nenhum valor foi cobrado.*'
     : `✅ *Pagamento confirmado!*\nSeu *150 Almoços Fitness — ${plano}* está liberado. ✨`;
   return `💚 *PULSO | SAÚDE EM MOVIMENTO*\n\nOlá, ${nome}!\n\n${abertura}\n\n` +
@@ -167,7 +169,9 @@ export function mensagemWhatsAppReceitas(reg, orderId) {
     `1️⃣ Abra o primeiro PDF para começar pelas receitas.\n` +
     `2️⃣ Salve os documentos no celular para consultar sempre que quiser.\n` +
     `3️⃣ Confira o e-mail com seus links pessoais de download.\n\n` +
-    (teste
+    (sandbox
+      ? '📧 *E-mail de homologação:* seus links privados não têm prazo automático de 48 horas.\n\n'
+      : teste
       ? '📧 *E-mail de teste:* seus links privados são válidos por 48 horas.\n\n'
       : '📧 *No seu e-mail:* você também encontrará os links pessoais para baixar novamente os materiais. Guarde esse e-mail para acessar novamente!\n\n') +
     `💬 *Precisa de ajuda?*\nsuporte@isabellabianchi.com.br\n\n` +

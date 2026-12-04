@@ -138,7 +138,7 @@ export async function processarPedido(orderId) {
   const produto = PRODUTOS[reg.produto];
   if (!produto) return { status, ignorado: true };
 
-  await registrarStatus(orderId, reg, statusDetalhado(order), order?.transactions?.payments?.[0]?.status_detail);
+  if (reg.testeHomologacao !== true) await registrarStatus(orderId, reg, statusDetalhado(order), order?.transactions?.payments?.[0]?.status_detail);
 
   if (status === 'aprovado') {
     if (ehReceitas(reg.produto)) await definirAcessoReceitas(orderId, reg, true);
@@ -146,9 +146,9 @@ export async function processarPedido(orderId) {
     const primeira = await cmd(['SET', `chk_paid:${orderId}`, '1', 'NX', 'EX', String(60 * 60 * 24 * 90)]);
     console.log('pedido: aprovado, acesso liberado', { orderId, produto: reg.produto, flags: reg.flags, primeiraConfirmacao: !!primeira });
     // Links avulsos (compra de dentro do app, de quem já é aluno) não vão para a API de Conversões da Meta, para não distorcer a otimização dos anúncios (CAPI_AVULSOS=1 liga).
-    if (primeira && (!reg.avulso || process.env.CAPI_AVULSOS === '1')) await capiPurchase(reg, orderId);
+    if (primeira && reg.testeHomologacao !== true && (!reg.avulso || process.env.CAPI_AVULSOS === '1')) await capiPurchase(reg, orderId);
     // Recuperação de vendas: cancela lembretes pendentes e registra se esta venda foi recuperada.
-    if (primeira) {
+    if (primeira && reg.testeHomologacao !== true) {
       const rc = await cancelarRecuperacao(reg.produto, reg.email, reg.avulso);
       if (rc.recuperada) await cmd(['SET', `chk_recup:${orderId}`, '1', 'EX', String(60 * 60 * 24 * 90)]).catch(() => {});
     }
@@ -168,7 +168,7 @@ export async function processarPedido(orderId) {
       const fila = await enfileirarWhatsApp(orderId);
       console.log('pedido: WhatsApp agendado', { orderId, ...fila });
     }
-    await avisarDashboard('PURCHASE_APPROVED', orderId, reg, `chk_dash:${orderId}`);
+    if (reg.testeHomologacao !== true) await avisarDashboard('PURCHASE_APPROVED', orderId, reg, `chk_dash:${orderId}`);
   } else if (status === 'reembolsado') {
     if (ehReceitas(reg.produto)) await definirAcessoReceitas(orderId, reg, false);
     else await definirAcessos(reg.email, reg.flags, false, orderId);
@@ -181,7 +181,7 @@ export async function processarPedido(orderId) {
         if (!r.enviado) await cmd(['DEL', `chk_refmail:${orderId}`]);
       } catch (e) { console.error('email reembolso', e); await cmd(['DEL', `chk_refmail:${orderId}`]).catch(() => {}); }
     }
-    await avisarDashboard('PURCHASE_REFUNDED', orderId, reg, `chk_dashref:${orderId}`);
+    if (reg.testeHomologacao !== true) await avisarDashboard('PURCHASE_REFUNDED', orderId, reg, `chk_dashref:${orderId}`);
   }
   return { status, email: reg.email };
 }
