@@ -107,8 +107,13 @@ export default async function handler(req, res) {
   }
   // iOS / navegador do Instagram nem sempre grava o cookie _fbc: reconstrói a partir do fbclid.
   const fbcFinal = adsAllowed ? (b.fbc || (atrib.fbclid ? `fb.1.${Date.now()}.${atrib.fbclid}` : '')) : '';
+  const recWhatsAutorizado = ehReceitas(b.produto) && b.whatsappRecuperacaoAutorizado === true;
   const reg = {
-    atrib, whatsapp, whatsappRecuperacaoAutorizado: ehReceitas(b.produto) && b.whatsappRecuperacaoAutorizado === true,
+    atrib, whatsapp, whatsappRecuperacaoAutorizado: recWhatsAutorizado,
+    // Auditoria: texto exato e momento da escolha. Não cria nova caixa no checkout.
+    whatsappRecuperacaoTexto: recWhatsAutorizado
+      ? 'Autorizo a equipe Pulso a enviar um único lembrete pelo WhatsApp caso meu pagamento não seja concluído.' : '',
+    whatsappRecuperacaoEm: recWhatsAutorizado ? new Date().toISOString() : '',
     metaConsentimento: ehReceitas(b.produto) && b.metaConsentimento === true,
     produto: String(b.produto), avulso: calc.avulso ? calc.avulso.id : '', email, nome, flags: calc.flags, bumps: calc.bumps, itens: calc.itens, valor: calc.valor, metodo, parcelas, desconto: calc.descontoRecuperacao ? 'recuperacao15' : calc.saida ? 'saida10' : '',
     fbp: adsAllowed ? (b.fbp || '') : '', fbc: fbcFinal, ip: fwd, ua: String(req.headers['user-agent'] || '').slice(0, 250),
