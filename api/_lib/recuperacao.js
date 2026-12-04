@@ -3,7 +3,8 @@
 // RECUPERACAO=0 desliga tudo; RECUPERACAO_DIA2=0 desliga só o lembrete do dia seguinte.
 // Os e-mails são agendados no próprio Resend (scheduled_at) e cancelados quando o pagamento chega.
 import { cmd } from './redis.js';
-import { enviarRecuperacao } from './email.js';
+import { enviarRecuperacao, enviarRecuperacaoReceitas } from './email.js';
+import { gerarCupomReceitas, chaveCompradorReceitas } from './desconto-recuperacao.js';
 import { ehReceitas } from './receitas.js';
 
 const MIN = 60 * 1000;
@@ -14,10 +15,8 @@ export const chaveParar = (email) => `chk_rec_parar:${String(email).toLowerCase(
 const TTL = String(60 * 60 * 24 * 4);
 
 // situacao: 'pix' (com o código copia e cola) ou 'cartao' (recusado). Uma sequência por e-mail+produto.
-export async function agendarRecuperacao(reg, situacao, pix = '') {
-  // Os textos atuais de recuperação descrevem o aplicativo FIRME.
-  // Não enviar mensagens erradas aos compradores dos PDFs durante a nova estreia.
-  if (ehReceitas(reg.produto)) return;
+export async function agendarRecuperacao(reg, situacao, pix = '', pedidoId = '') {
+  if (ehReceitas(reg.produto)) return agendarRecuperacaoReceitas(reg, situacao, pedidoId);
   if (!ligada()) return;
   try {
     if (await cmd(['GET', chaveParar(reg.email)])) return;
@@ -35,6 +34,48 @@ export async function agendarRecuperacao(reg, situacao, pix = '') {
     await cmd(['SET', chave(reg.produto, reg.email, reg.avulso), JSON.stringify({ itens }), 'EX', TTL]);
     console.log('recuperação: agendada', { produto: reg.produto, situacao, emails: itens.map((i) => i.tipo) });
   } catch (e) { console.error('recuperação: falha ao agendar', e?.message); }
+}
+
+// Os três e-mails das 150 Receitas são isolados da recuperação do FIRME.
+// Desativados por padrão; RECUPERACAO_RECEITAS=1 permite ativar após homologação.
+// 30min: ajuda; 6h: benefício; 24h: cupom 15% no guia (válido por 48h).
+// Sem falsas ofertas: o desconto real é calculado no backend pelo token assinado.
+async function agendarRecuperacaoReceitas(reg, situacao, pedidoId = '') {
+  if (!ligada() || process.env.RECUPERACAO_RECEITAS !== '1') return;
+  if (!pedidoId || !['pix','cartao'].includes(situacao)) return;
+  try {
+    if (await cmd(['GET', chaveParar(reg.email)])) return;
+    if (await cmd(['GET', chaveCompradorReceitas(reg.produto, reg.email)])) return;
+    const key = chave(reg.produto, reg.email, reg.avulso);
+    const trava = await cmd(['SET', key, JSON.stringify({ itens: [], pedidoId }), 'NX', 'EX', TTL]);
+    if (!trava) return;
+
+    const agora = Date.now();
+    const cupom = gerarCupomReceitas(reg.produto, reg.email, agora);
+    const expiraEm = agora + 72 * 60 * MIN;
+    const plano = [
+      { tipo: 'rec30', apos: 30 * MIN },
+      { tipo: 'rec6h', apos: 6 * 60 * MIN },
+      ...(cupom ? [{ tipo: 'rec24h', apos: 24 * 60 * MIN }] : []),
+    ];
+    const itens = [];
+    for (const e of plano) {
+      const quando = agora + e.apos;
+      try {
+        const r = await enviarRecuperacaoReceitas({ ...reg, metodo: situacao === 'cartao' ? 'card' : 'pix' },
+          e.tipo, { agendarEm: new Date(quando).toISOString(), cupom, expiraEm });
+        if (r.enviado && r.id) itens.push({ id: r.id, quando, tipo: e.tipo });
+      } catch (erro) {
+        console.error('recuperação Pulso: falha ao agendar', { tipo: e.tipo, erro: erro?.message });
+      }
+    }
+    if (!itens.length) {
+      await cmd(['DEL', key]);
+      return;
+    }
+    await cmd(['SET', key, JSON.stringify({ itens, pedidoId }), 'EX', TTL]);
+    console.log('recuperação Pulso: agendada', { produto: reg.produto, pedidoId, emails: itens.map((i) => i.tipo) });
+  } catch (e) { console.error('recuperação Pulso: falha', e?.message); }
 }
 
 // Chamada na primeira confirmação de pagamento: cancela o que ainda não saiu e diz se a venda foi "recuperada"
