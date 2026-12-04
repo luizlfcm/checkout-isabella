@@ -292,6 +292,7 @@
     showSummary();
     const body = {
       produto, nome: $('buyer-name').value.trim(), email: buyerEmail, whatsapp: buyerPhone,
+      whatsappRecuperacaoAutorizado: $('rec-wa-optin').checked,
       ...(cfg.cupomAtivo ? { cupom: cupomLink } : {}),
       metodo, bumps: [...selected], tentativa: retryKey,
       atrib, fbp: readCookie('_fbp'), fbc: fbc(),
