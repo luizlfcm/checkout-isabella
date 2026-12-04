@@ -41,9 +41,12 @@ a{color:var(--green2)}
 .plan-chip{display:inline-block;color:#9c711e;font-size:11px;font-weight:800;letter-spacing:.13em;padding:5px 9px;background:#fff5db;border-radius:100px}
 .product-body h2{font:800 25px/1.2 'Manrope',sans-serif;letter-spacing:-.04em;color:var(--navy);margin:9px 0 6px}
 .product-body p{font-size:13px;color:var(--muted);margin:0}
-.product-body .purchase-delivery{margin-top:8px;color:#135b44;font-weight:750;line-height:1.45}
-.product-body .purchase-guarantee{margin-top:5px;font-weight:650;line-height:1.4}
-.summary-delivery{font-size:13px;line-height:1.55;color:#135b44;background:#f1f8f3;border-radius:9px;padding:10px 12px;margin:4px 0 14px;font-weight:700}
+.purchase-benefits,.summary-benefits{list-style:none;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12px;line-height:1.45;color:#135b44;font-weight:700}
+.purchase-benefits{margin:8px 0 1px}
+.summary-benefits{margin:6px 0 14px}
+.purchase-benefits strong,.summary-benefits strong{color:#07573e;font-weight:850}
+.purchase-benefits .benefit-guarantee,.summary-benefits .benefit-guarantee{align-self:flex-start;color:#885a0d;background:#fff4dc;border:1px solid #e9ce97;border-radius:7px;padding:4px 7px;font-weight:850}
+
 .product-price{display:block;font:800 27px/1.2 'Manrope',sans-serif;color:var(--green2);margin-top:10px}
 .inclusions{display:grid;grid-template-columns:1fr 1fr;gap:9px 20px;margin-top:18px;font-size:13px;font-weight:600;color:#334d5b}
 .inc-item{display:flex;align-items:flex-start;gap:8px}
