@@ -96,18 +96,27 @@ export default async function handler(req, res) {
   }
 
   const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  // Origem do clique (UTM / fbclid): só texto curto e limpo.
+  // UTMs operacionais continuam disponíveis; identificadores de anúncios
+  // só são armazenados com autorização explícita nos checkouts Pulso.
+  const adsAllowed = !ehReceitas(b.produto) || b.metaConsentimento === true;
   const atrib = {};
   for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'utm_id', 'src', 'sck', 'fbclid', 'ref', 'qsid', 'origem']) {
+    if (k === 'fbclid' && !adsAllowed) continue;
     const v = String(b.atrib?.[k] ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 200);
     if (v) atrib[k] = v;
   }
   // iOS / navegador do Instagram nem sempre grava o cookie _fbc: reconstrói a partir do fbclid.
-  const fbcFinal = b.fbc || (atrib.fbclid ? `fb.1.${Date.now()}.${atrib.fbclid}` : '');
+  const fbcFinal = adsAllowed ? (b.fbc || (atrib.fbclid ? `fb.1.${Date.now()}.${atrib.fbclid}` : '')) : '';
+  const recWhatsAutorizado = ehReceitas(b.produto) && b.whatsappRecuperacaoAutorizado === true;
   const reg = {
-    atrib, whatsapp, whatsappRecuperacaoAutorizado: ehReceitas(b.produto) && b.whatsappRecuperacaoAutorizado === true,
+    atrib, whatsapp, whatsappRecuperacaoAutorizado: recWhatsAutorizado,
+    // Auditoria: texto exato e momento da escolha. Não cria nova caixa no checkout.
+    whatsappRecuperacaoTexto: recWhatsAutorizado
+      ? 'Autorizo a equipe Pulso a enviar um único lembrete pelo WhatsApp caso meu pagamento não seja concluído.' : '',
+    whatsappRecuperacaoEm: recWhatsAutorizado ? new Date().toISOString() : '',
+    metaConsentimento: ehReceitas(b.produto) && b.metaConsentimento === true,
     produto: String(b.produto), avulso: calc.avulso ? calc.avulso.id : '', email, nome, flags: calc.flags, bumps: calc.bumps, itens: calc.itens, valor: calc.valor, metodo, parcelas, desconto: calc.descontoRecuperacao ? 'recuperacao15' : calc.saida ? 'saida10' : '',
-    fbp: b.fbp || '', fbc: fbcFinal, ip: fwd, ua: String(req.headers['user-agent'] || '').slice(0, 250),
+    fbp: adsAllowed ? (b.fbp || '') : '', fbc: fbcFinal, ip: fwd, ua: String(req.headers['user-agent'] || '').slice(0, 250),
     // Nunca encaminhar ao Pixel/CAPI o cupom assinado ou o e-mail incluído no link de recuperação.
     url: (() => {
       const origem = String(req.headers.referer || '').slice(0, 800);

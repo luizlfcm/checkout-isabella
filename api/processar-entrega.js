@@ -57,7 +57,11 @@ export async function executarLembreteWhatsAppReceitas(id) {
   if (await cmd(['GET', chaveParar(reg.email)])) return { ok: true, motivo: 'lembretes cancelados' };
   const pagamento = await mpFetch('/v1/orders/' + encodeURIComponent(id));
   if (!pagamento.ok) return { ok: false, motivo: 'não foi possível verificar o pagamento' };
-  if (statusSimples(pagamento.data) !== 'pendente') return { ok: true, motivo: 'pedido não pendente' };
+  // Cartão recusado e Pix expirado não são pagamentos aprovados, portanto
+  // também podem receber o ÚNICO aviso autorizado com link para nova tentativa.
+  // Nunca notificar pedidos aprovados ou reembolsados.
+  const situacao = statusSimples(pagamento.data);
+  if (!['pendente', 'falhou'].includes(situacao)) return { ok: true, motivo: 'pedido não recuperável' };
   const num = String(reg.whatsapp || '').replace(/\D/g, '');
   if (!/^55\d{10,11}$/.test(num)) return { ok: true, motivo: 'número inválido' };
   // Mesmo telefone não recebe um segundo lembrete mesmo com e-mails/planos distintos.

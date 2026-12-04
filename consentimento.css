@@ -1,0 +1,9 @@
+/* Preferências não essenciais da Pulso: aviso compacto e não modal. */
+.pulso-privacy-choice{position:fixed;z-index:10000;bottom:14px;left:50%;transform:translateX(-50%);width:min(660px,calc(100vw - 24px));box-sizing:border-box;display:flex;align-items:center;gap:14px;padding:14px 16px;background:#071C36;color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:13px;box-shadow:0 6px 22px rgba(0,0,0,.24);font-family:Arial,sans-serif}
+.pulso-privacy-copy{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0;font-size:12px;line-height:1.45}
+.pulso-privacy-copy strong{font-size:13px;color:#fff}.pulso-privacy-copy a{color:#f4d895;text-decoration:underline}
+.pulso-privacy-actions{display:flex;gap:8px;flex:none}.pulso-privacy-actions button{border:1px solid #a4b8ba;border-radius:8px;padding:10px 12px;font-size:12px;cursor:pointer;font-weight:700;background:transparent;color:#fff}
+.pulso-privacy-actions button[data-privacy="sim"]{background:#168B52;border-color:#168B52;color:#fff}
+.pulso-privacy-actions button:focus-visible{outline:2px solid #f4d895;outline-offset:2px}
+.pulso-privacy-manage{background:transparent;border:0;color:inherit;text-decoration:underline;cursor:pointer;padding:0;font:inherit}
+@media(max-width:600px){.pulso-privacy-choice{bottom:8px;padding:12px;flex-direction:column;align-items:stretch;gap:10px}.pulso-privacy-actions button{flex:1}.pulso-privacy-copy{font-size:12px}}

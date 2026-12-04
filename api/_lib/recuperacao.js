@@ -71,7 +71,10 @@ async function agendarRecuperacaoReceitas(reg, situacao, pedidoId = '') {
         console.error('recuperação Pulso: falha ao agendar', { tipo: e.tipo, erro: erro?.message });
       }
     }
-    if (!itens.length) {
+    // A recuperação pelo WhatsApp (opt-in) independe do sucesso do Resend.
+    const whatsappOpcional = reg.whatsappRecuperacaoAutorizado === true &&
+      process.env.RECUPERACAO_WHATSAPP_RECEITAS === '1';
+    if (!itens.length && !whatsappOpcional) {
       await cmd(['DEL', key]);
       return;
     }
@@ -85,7 +88,7 @@ async function agendarRecuperacaoReceitas(reg, situacao, pedidoId = '') {
       return;
     }
     // Um WhatsApp por comprador, apenas com autorização opcional registrada no checkout.
-    if (reg.whatsappRecuperacaoAutorizado === true && process.env.RECUPERACAO_WHATSAPP_RECEITAS === '1') {
+    if (whatsappOpcional) {
       await agendarAvisoWhatsAppReceitas(pedidoId).catch((erro) =>
         console.error('recuperação Pulso: falha ao agendar WhatsApp', erro?.message));
     }

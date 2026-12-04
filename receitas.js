@@ -79,16 +79,16 @@
   function fbc() { return readCookie('_fbc') || (atrib.fbclid ? `fb.1.${Date.now()}.${atrib.fbclid}` : ''); }
   const eventId = (name) => `${name}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
   function pixel(ev, value, id) {
-    if (!cfg?.pixelId) return;
+    if (!cfg?.pixelId || !window.PulsoConsent?.allowed()) return;
     const eid = id || eventId(ev.toLowerCase());
     if (window.fbq) try { window.fbq('track', ev, { currency: 'BRL', value, content_name: cfg.produto.nome }, { eventID: eid }); } catch { /* publicidade opcional */ }
     if (ev !== 'Purchase') {
       fetch('/api/evento', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-        body: JSON.stringify({ produto, evento: ev, id: eid, valor: value, url: location.origin + location.pathname, fbp: readCookie('_fbp'), fbc: fbc(), email: buyerEmail, nome: $('buyer-name').value }) }).catch(() => {});
+        body: JSON.stringify({ produto, evento: ev, id: eid, valor: value, url: location.origin + location.pathname, fbp: readCookie('_fbp'), fbc: fbc(), email: buyerEmail, nome: $('buyer-name').value, metaConsentimento: true }) }).catch(() => {});
     }
   }
   function initPixel() {
-    if (!cfg?.pixelId || pixelInitialized) return;
+    if (!cfg?.pixelId || pixelInitialized || !window.PulsoConsent?.allowed()) return;
     pixelInitialized = true;
     // Inicialização oficial do Meta Pixel para conservar eventos em fila até o SDK carregar.
     !function (f, b, e, v, n, t, s) {
@@ -318,7 +318,9 @@
       whatsappRecuperacaoAutorizado: $('rec-wa-optin').checked,
       ...(cfg.cupomAtivo ? { cupom: cupomLink } : {}),
       metodo, bumps: [...selected], tentativa: retryKey,
-      atrib, fbp: readCookie('_fbp'), fbc: fbc(),
+      metaConsentimento: window.PulsoConsent?.allowed() === true,
+      atrib, fbp: window.PulsoConsent?.allowed() ? readCookie('_fbp') : '',
+      fbc: window.PulsoConsent?.allowed() ? fbc() : '',
     };
     try {
       if (metodo === 'card') {
@@ -408,5 +410,8 @@
     $('back-payment').addEventListener('click', () => visible('checkout-form'));
     $('back-pending').addEventListener('click', () => visible('checkout-form'));
   }
+  window.addEventListener('pulso:consent', () => {
+    if (window.PulsoConsent?.allowed()) initPixel();
+  });
   init();
 })();

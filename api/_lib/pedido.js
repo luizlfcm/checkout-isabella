@@ -148,7 +148,11 @@ export async function processarPedido(orderId) {
     const primeira = await cmd(['SET', `chk_paid:${orderId}`, '1', 'NX', 'EX', String(60 * 60 * 24 * 90)]);
     console.log('pedido: aprovado, acesso liberado', { orderId, produto: reg.produto, flags: reg.flags, primeiraConfirmacao: !!primeira });
     // Links avulsos (compra de dentro do app, de quem já é aluno) não vão para a API de Conversões da Meta, para não distorcer a otimização dos anúncios (CAPI_AVULSOS=1 liga).
-    if (primeira && (!reg.avulso || process.env.CAPI_AVULSOS === '1')) await capiPurchase(reg, orderId);
+    // Respeitar a opção de publicidade; isso NÃO interfere na entrega dos PDFs.
+    if (primeira && (!reg.avulso || process.env.CAPI_AVULSOS === '1') &&
+        (!ehReceitas(reg.produto) || reg.metaConsentimento === true)) {
+      await capiPurchase(reg, orderId);
+    }
     // Recuperação de vendas: cancela lembretes pendentes e registra se esta venda foi recuperada.
     if (ehReceitas(reg.produto)) {
       // Comprou qualquer plano de receitas: cessar recuperação de ambos.
