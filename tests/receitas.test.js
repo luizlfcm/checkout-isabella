@@ -4,10 +4,38 @@ import { readFileSync } from 'node:fs';
 import { PRODUTOS, calcular } from '../api/_lib/produtos.js';
 import { ARQUIVOS, arquivosDaCompra, entregaPronta, chaveObjetoR2, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas, urlDocumentoWhatsApp, enviarWhatsAppReceitas } from '../api/_lib/receitas.js';
 import pagar from '../api/pagar.js';
+import { limiteParcelas } from '../api/_lib/parcelamento.js';
 import webhook from '../api/mp-webhook.js';
 
 const keep = (keys) => Object.fromEntries(keys.map((k) => [k, process.env[k]]));
 const restore = (old) => Object.entries(old).forEach(([k, v]) => (v == null ? delete process.env[k] : process.env[k] = v));
+
+test('parcelamento das receitas até 12x respeita limite próprio sem mudar FIRME', () => {
+  const old = keep(['MAX_PARCELAS', 'MAX_PARCELAS_RECEITAS']);
+  try {
+    delete process.env.MAX_PARCELAS;
+    delete process.env.MAX_PARCELAS_RECEITAS;
+    assert.equal(limiteParcelas('receitas_premium'), 12);
+    assert.equal(limiteParcelas('receitas_essencial'), 12);
+    assert.equal(limiteParcelas('firme'), 3);
+    process.env.MAX_PARCELAS_RECEITAS = '6';
+    assert.equal(limiteParcelas('receitas_premium'), 6);
+    assert.equal(limiteParcelas('firme'), 3);
+    process.env.MAX_PARCELAS_RECEITAS = '99';
+    assert.equal(limiteParcelas('receitas_premium'), 12);
+  } finally { restore(old); }
+});
+
+test('checkout oferece parcelamento com juros mostrados antes do pagamento', () => {
+  const html = readFileSync(new URL('../receitas.html', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../receitas.js', import.meta.url), 'utf8');
+  assert.match(html, /card-installments/);
+  assert.match(html, /summary-installments/);
+  assert.match(js, /getInstallments/);
+  assert.match(js, /com juros/);
+  assert.match(js, /total_amount/);
+  assert.match(js, /maxParcelas/);
+});
 
 test('preços são fixados no servidor e não no navegador', () => {
   assert.equal(PRODUTOS.receitas_essencial.preco, 19.99);

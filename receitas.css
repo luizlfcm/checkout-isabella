@@ -81,6 +81,12 @@ a{color:var(--green2)}
 .card-fields{padding-top:12px}
 .card-fields .field-label{margin-top:14px}
 .card-note{font-size:13px;color:var(--muted);margin:5px 0}
+#card-installments{width:100%;min-height:46px;border-radius:10px}
+#card-installments:disabled{opacity:.7;background:#f4f6f7}
+#installment-note{display:block;line-height:1.45;margin-top:6px}
+.retry-installments{display:block;margin-top:7px;padding:7px 11px;border:1px solid #c9d8d0;border-radius:8px;color:#126a45;background:#f3faf5;font-size:12px;font-weight:750;cursor:pointer}
+.retry-installments[hidden]{display:none}
+.summary-installments{font-size:12px;line-height:1.5;margin:0 0 8px;color:#135b44;font-weight:700}
 .two-cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .mp-field{margin-top:7px;width:100%;height:50px;border:1.5px solid #ccd7dd;border-radius:12px;background:#fff;padding:0 10px;display:flex;align-items:center}
 .mp-field iframe{width:100%;height:100%;border:0}

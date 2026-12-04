@@ -5,6 +5,7 @@ import { mpFetch, cpfValido, mensagemRecusa } from './_lib/mp.js';
 import { salvarRegistro, processarPedido, statusSimples, statusDetalhado, registrarStatus } from './_lib/pedido.js';
 import { agendarRecuperacao } from './_lib/recuperacao.js';
 import { ehReceitas, entregaPronta } from './_lib/receitas.js';
+import { limiteParcelas } from './_lib/parcelamento.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -60,8 +61,13 @@ export default async function handler(req, res) {
   } else {
     const c = b.card || {};
     if (!c.token || !c.payment_method_id) return res.status(400).json({ error: 'Dados do cartão incompletos.' });
-    const MAXP = Math.max(1, Math.min(12, parseInt(process.env.MAX_PARCELAS || '3', 10) || 3));
-    parcelas = Math.max(1, Math.min(MAXP, parseInt(c.installments, 10) || 1));
+    const MAXP = limiteParcelas(String(b.produto || ''));
+    const solicitadas = Number(c.installments);
+    // Não cobrar quantidade diferente da que o comprador escolheu na interface.
+    if (!Number.isInteger(solicitadas) || solicitadas < 1 || solicitadas > MAXP) {
+      return res.status(400).json({ error: 'Parcelamento inválido. Consulte novamente as parcelas disponíveis para seu cartão.' });
+    }
+    parcelas = solicitadas;
     const cpf = String(c.cpf || '').replace(/\D/g, '');
     if (!cpfValido(cpf)) return res.status(400).json({ error: 'CPF inválido. Confira os números.' });
     orderBody.payer.identification = { type: 'CPF', number: cpf };

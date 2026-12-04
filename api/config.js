@@ -1,6 +1,7 @@
 // Dados públicos que o navegador precisa (Public Key NÃO é segredo).
 import { PRODUTOS, precoItem, precoTeste, metaPixelId } from './_lib/produtos.js';
 import { ehReceitas, entregaPronta } from './_lib/receitas.js';
+import { limiteParcelas } from './_lib/parcelamento.js';
 
 export default async function handler(req, res) {
   const id = String(req.query.p || '');
@@ -13,6 +14,7 @@ export default async function handler(req, res) {
     whatsapp: String(process.env.WHATSAPP || process.env.NEXT_PUBLIC_WHATSAPP || '').replace(/\D/g, ''),
     contato: process.env.CONTATO_EMAIL || 'contato@isabellabianchi.com.br',
     garantiaDias: Math.max(7, parseInt(process.env.GARANTIA_DIAS || '7', 10) || 7),
+    maxParcelas: limiteParcelas(id),
     checkoutAtivo: !ehReceitas(id) || entregaPronta(id),
   };
   const iid = String(req.query.i || '');
