@@ -6,8 +6,31 @@
   const slug = location.pathname.split('/').filter(Boolean)[1] || '';
   const produto = ['essencial', 'premium'].includes(slug) ? `receitas_${slug}` : '';
   const query = new URLSearchParams(location.search);
-  const cupomLink = (query.get('cupom') || '').slice(0, 700);
-  const emailLink = (query.get('email') || '').trim().toLowerCase();
+  // Links de recuperação incluem e-mail e cupom pessoal. Guardar a oferta apenas
+  // nesta aba, remover dados privados da barra de endereços antes do Meta Pixel
+  // e preservar o cupom se o comprador recarregar a página.
+  const offerStorageKey = 'pulso_recuperacao:' + location.pathname;
+  let savedOffer = null;
+  try {
+    const fromPV = document.referrer && new URL(document.referrer).hostname === 'receitas.isabellabianchi.com.br';
+    if (query.get('cupom') && query.get('email')) {
+      savedOffer = { cupom: query.get('cupom'), email: query.get('email'), salvoEm: Date.now() };
+      sessionStorage.setItem(offerStorageKey, JSON.stringify(savedOffer));
+    } else if (fromPV) {
+      sessionStorage.removeItem(offerStorageKey);
+    } else {
+      const previous = JSON.parse(sessionStorage.getItem(offerStorageKey) || 'null');
+      if (previous && Date.now() - Number(previous.salvoEm) < 72 * 60 * 60 * 1000) savedOffer = previous;
+    }
+  } catch { /* a compra continua mesmo quando o navegador bloqueia storage */ }
+  const cupomLink = String(query.get('cupom') || savedOffer?.cupom || '').slice(0, 700);
+  const emailLink = String(query.get('email') || savedOffer?.email || '').trim().toLowerCase().slice(0, 120);
+  if (['cupom', 'email', 'nome', 'whatsapp'].some((key) => query.has(key))) {
+    const publica = new URLSearchParams(query);
+    ['cupom', 'email', 'nome', 'whatsapp'].forEach((key) => publica.delete(key));
+    try { history.replaceState(history.state, '', location.pathname + (publica.toString() ? '?' + publica.toString() : '') + location.hash); }
+    catch { /* se falhar, os eventos enviados ao servidor usam URL sem query */ }
+  }
   const brl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const onlyDigits = (v) => String(v || '').replace(/\D/g, '');
   const escape = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -61,7 +84,7 @@
     if (window.fbq) try { window.fbq('track', ev, { currency: 'BRL', value, content_name: cfg.produto.nome }, { eventID: eid }); } catch { /* publicidade opcional */ }
     if (ev !== 'Purchase') {
       fetch('/api/evento', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-        body: JSON.stringify({ produto, evento: ev, id: eid, valor: value, url: location.href, fbp: readCookie('_fbp'), fbc: fbc(), email: buyerEmail, nome: $('buyer-name').value }) }).catch(() => {});
+        body: JSON.stringify({ produto, evento: ev, id: eid, valor: value, url: location.origin + location.pathname, fbp: readCookie('_fbp'), fbc: fbc(), email: buyerEmail, nome: $('buyer-name').value }) }).catch(() => {});
     }
   }
   function initPixel() {
@@ -370,7 +393,7 @@
       '<span class="inc-item inc-guarantee">Garantia de 7 dias · Pagamento único</span>',
     ].join('');
     document.title = `${cfg.produto.nome} · Finalizar compra`;
-    $('buyer-email').value = (query.get('email') || '').slice(0, 120);
+    $('buyer-email').value = emailLink;
     $('buyer-name').value = (query.get('nome') || '').slice(0, 65);
     $('buyer-phone').value = (query.get('whatsapp') || '').replace(/\D/g, '').slice(0, 11);
     renderBumps(); showSummary(); initPixel();
