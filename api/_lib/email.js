@@ -5,6 +5,7 @@ import { LOGO_PULSO_BASE64 } from './pulso-logo.js';
 import { PRODUTOS } from './produtos.js';
 import { tokenDownload, PDFS_POR_ACESSO } from './entrega.js';
 import { ehReceitas, arquivosDaCompra, linkArquivo } from './receitas.js';
+import { gerarCupomReceitas, precoRecuperado } from './desconto-recuperacao.js';
 
 const BASE = (process.env.CHECKOUT_URL || 'https://pagamento.isabellabianchi.com.br').replace(/\/$/, '');
 const APP = () => (process.env.APP_URL || 'https://programafirme.isabellabianchi.com.br').replace(/\/$/, '');
@@ -57,7 +58,7 @@ function nomesComprados(reg) {
 
 const anexosMarcaPulso = () => [{ filename: 'pulso-logo.png', content: LOGO_PULSO_BASE64, content_id: 'pulso-logo' }];
 
-function molduraReceitas(titulo,miolo,{teste=false,reembolso=false}={}) {
+function molduraReceitas(titulo,miolo,{teste=false,reembolso=false,recuperacao=false}={}) {
   return `<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -74,20 +75,20 @@ function molduraReceitas(titulo,miolo,{teste=false,reembolso=false}={}) {
 </style>
 </head>
 <body style="margin:0;padding:0;background-color:#F4F1E9;color:#071C36;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%;">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">${teste?'TESTE DE ENTREGA · Nenhuma compra ou cobrança realizada.':'Seu acesso aos materiais Pulso está disponível. Confira os PDFs do seu pedido.'}</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">${recuperacao?'Seu pedido ainda pode ser concluído. Confira as condições e o link do checkout.':teste?'TESTE DE ENTREGA · Nenhuma compra ou cobrança realizada.':'Seu acesso aos materiais Pulso está disponível. Confira os PDFs do seu pedido.'}</div>
 <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color:#F4F1E9">
 <tr><td align="center" style="padding:28px 12px 32px">
 <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;border-collapse:separate">
 <tr><td style="background-color:#071C36;border-radius:20px 20px 0 0;padding:24px 32px 19px" class="mobile-pad">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td align="left" valign="middle"><img src="cid:pulso-logo" width="147" height="55" alt="Pulso Saúde em Movimento" style="display:block;width:147px;height:auto;max-width:100%;border:0;color:#FFF8EC;font-size:18px;font-weight:bold"></td>
-<td align="right" valign="middle" style="font-size:10px;letter-spacing:1.5px;font-weight:bold;line-height:1.7;color:#E4C77F;text-transform:uppercase">${reembolso?'INFORMAÇÕES DO<br>SEU PEDIDO':'SEUS MATERIAIS<br>ESTÃO AQUI'}</td>
+<td align="right" valign="middle" style="font-size:10px;letter-spacing:1.5px;font-weight:bold;line-height:1.7;color:#E4C77F;text-transform:uppercase">${recuperacao?'SEU PEDIDO<br>PULSO':reembolso?'INFORMAÇÕES DO<br>SEU PEDIDO':'SEUS MATERIAIS<br>ESTÃO AQUI'}</td>
 </tr></table></td></tr>
 <tr><td style="background-color:#D6A542;height:4px;font-size:1px;line-height:4px">&nbsp;</td></tr>
 <tr><td class="mobile-pad" style="background-color:#071C36;padding:34px 36px 36px">
-<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="font-size:11px;line-height:1.4;color:#F0D28A;font-weight:bold;letter-spacing:2px">${reembolso?'PULSO · ATENDIMENTO':teste?'HOMOLOGAÇÃO · SEM COBRANÇA':'PULSO · ENTREGA DIGITAL'}</td></tr></table>
+<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="font-size:11px;line-height:1.4;color:#F0D28A;font-weight:bold;letter-spacing:2px">${recuperacao?'PULSO · ACOMPANHAMENTO':reembolso?'PULSO · ATENDIMENTO':teste?'HOMOLOGAÇÃO · SEM COBRANÇA':'PULSO · ENTREGA DIGITAL'}</td></tr></table>
 <h1 class="hero-title" style="font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.14;color:#FFF8EC;margin:16px 0 15px;letter-spacing:-0.5px">${esc(titulo)}</h1>
-<p style="font-size:15px;line-height:1.75;color:#E8E8E2;margin:0">${reembolso?'Informações importantes sobre seu pedido e seus acessos digitais.':'Mais praticidade para o seu dia a dia. Seus guias, receitas e materiais de apoio organizados em um só lugar.'}</p>
+<p style="font-size:15px;line-height:1.75;color:#E8E8E2;margin:0">${recuperacao?'Praticidade para sua rotina: você pode concluir sua compra quando quiser.':reembolso?'Informações importantes sobre seu pedido e seus acessos digitais.':'Mais praticidade para o seu dia a dia. Seus guias, receitas e materiais de apoio organizados em um só lugar.'}</p>
 </td></tr>
 <tr><td class="mobile-pad" style="background-color:#FFFFFF;padding:30px 36px 32px">
 ${miolo}
@@ -101,7 +102,7 @@ ${miolo}
 <p style="margin:0;color:#FFF8EC;font-size:13px;font-weight:bold;letter-spacing:0.5px">PULSO <span style="color:#D6A542">·</span> SAÚDE EM MOVIMENTO</p>
 <p style="margin:7px 0 0;color:#C9D2DF;font-size:12px;line-height:1.6">Isabella Bianchi · Nutricionista<br>Luiz Miranda · Treinador Esportivo<br>@pulsosaudeemmovimento</p>
 </td></tr>
-<tr><td style="padding:20px 14px 0;text-align:center;color:#64748B;font-size:11px;line-height:1.65">Mensagem de entrega digital referente ao e-mail informado no checkout.<br>${reembolso?'Caso precise de mais informações, entre em contato com nossa equipe.':'Guarde este e-mail para encontrar seus materiais sempre que precisar.'}</td></tr>
+<tr><td style="padding:20px 14px 0;text-align:center;color:#64748B;font-size:11px;line-height:1.65">${recuperacao?'Mensagem de acompanhamento de pedido iniciado no checkout Pulso.':'Mensagem de entrega digital referente ao e-mail informado no checkout.'}<br>${recuperacao?'Você pode interromper os lembretes pelo link incluído nesta mensagem.':reembolso?'Caso precise de mais informações, entre em contato com nossa equipe.':'Guarde este e-mail para encontrar seus materiais sempre que precisar.'}</td></tr>
 </table>
 </td></tr></table>
 </body></html>`;
@@ -237,6 +238,75 @@ export function tokenParar(email) {
   return createHash('sha256').update(`${seg}|${String(email).toLowerCase()}`).digest('hex').slice(0, 24);
 }
 const urlParar = (email) => `${BASE}/api/parar?e=${encodeURIComponent(email)}&t=${tokenParar(email)}`;
+
+// Recuperação própria da Pulso. O prazo de 48h no terceiro e-mail é real:
+// o token expira 72h após o início do fluxo (24h de espera + 48h de oferta).
+// O lembrete não promete desconto se não houver segredo configurado no servidor.
+export function prepararRecuperacaoReceitas(reg, tipo, { cupom = '', expiraEm = 0 } = {}) {
+  if (!ehReceitas(reg.produto) || !['rec30','rec6h','rec24h'].includes(tipo)) return null;
+  const p = PRODUTOS[reg.produto];
+  const nome = primeiroNome(reg.nome);
+  const plano = reg.produto === 'receitas_premium' ? 'Premium' : 'Essencial';
+  const titulo = '150 Almoços Fitness — ' + plano;
+  const busca = new URLSearchParams({
+    email: reg.email,
+    utm_source: 'recuperacao',
+    utm_medium: 'email',
+    utm_campaign: tipo,
+  });
+  if (tipo === 'rec24h' && cupom) busca.set('cupom', cupom);
+  const link = BASE + '/receitas/' + (plano === 'Premium' ? 'premium' : 'essencial') + '?' + busca.toString();
+  const saudacao = 'Olá' + (nome ? ', ' + nome : '') + '!';
+  const aviso = 'Se você já pagou, desconsidere esta mensagem.';
+  const parar = urlParar(reg.email);
+  let assunto, cabecalho, corpo, curto, acao;
+  if (tipo === 'rec30') {
+    assunto = reg.metodo === 'card' ? 'Podemos ajudar com seu pagamento? · Pulso' : 'Seu pedido ainda pode ser concluído · Pulso';
+    cabecalho = 'Podemos ajudar?';
+    corpo = reg.metodo === 'card'
+      ? 'Parece que o pagamento pelo cartão não foi aprovado. Você pode tentar novamente ou escolher Pix, sem refazer toda a seleção.'
+      : 'Você gerou o Pix, mas o pagamento ainda não foi confirmado. Se teve algum imprevisto, pode voltar ao checkout para concluir seu pedido.';
+    curto = 'Seu pedido ainda está pendente. Se quiser concluir, acesse o link.';
+    acao = 'RETOMAR MEU PEDIDO';
+  } else if (tipo === 'rec6h') {
+    assunto = 'Cansou de repetir o almoço e a janta? · Pulso';
+    cabecalho = 'Mais variedade, menos indecisão';
+    corpo = 'Não sabe o que preparar ou acaba repetindo as mesmas refeições? O ' + titulo +
+      ' reúne receitas para almoço e jantar e materiais de apoio para facilitar suas escolhas. Se o Pix anterior expirou, você pode gerar outro pelo botão.';
+    curto = 'Mais ideias para almoço e jantar, com materiais de apoio e receitas para variar a rotina.';
+    acao = 'VER OS MATERIAIS';
+  } else {
+    if (!cupom || !Number.isFinite(expiraEm) || expiraEm <= Date.now()) return null;
+    const validoAte = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(expiraEm));
+    const preco = brl(precoRecuperado(p.preco));
+    assunto = '15% de desconto para concluir seu guia · Pulso';
+    cabecalho = 'Uma condição especial para você';
+    corpo = 'Se o preço ficou para depois, reservamos 15% de desconto no guia ' + titulo +
+      '. Seu novo valor é ' + preco + ' (extras opcionais mantêm os preços normais). ' +
+      'A oferta é pessoal e pode ser utilizada até ' + validoAte + ' (horário de Brasília).';
+    curto = '15% no guia principal: ' + preco + '. Oferta pessoal válida até ' + validoAte + ' (Brasília). Extras não inclusos no desconto.';
+    acao = 'APROVEITAR MEUS 15%';
+  }
+  const rodape = '<p style="font-size:12px;line-height:1.65;color:#64748B;margin:22px 0 0">' +
+    esc(aviso) + ' <a href="' + esc(parar) + '" style="color:#168B52;text-decoration:underline">Não receber mais lembretes</a>.</p>';
+  const miolo = '<p style="font-size:15px;color:#071C36;line-height:1.7;margin:0 0 16px">' + esc(saudacao) + '</p>' +
+    '<p style="font-size:15px;line-height:1.75;color:#475569">' + esc(corpo) + '</p>' +
+    '<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:25px 0"><tr><td align="center" bgcolor="#168B52" style="border-radius:10px;background:#168B52">' +
+    '<a href="' + esc(link) + '" style="display:block;padding:16px 20px;color:#FFFFFF;text-decoration:none;font-weight:bold;font-size:15px">' + esc(acao) + '</a>' +
+    '</td></tr></table>' + rodape;
+  return {
+    assunto, titulo: cabecalho, miolo, link,
+    texto: saudacao + '\n\n' + curto + '\n' + link + '\n\n' + aviso + '\nParar lembretes: ' + parar,
+  };
+}
+
+export async function enviarRecuperacaoReceitas(reg, tipo, { agendarEm = '', cupom = '', expiraEm = 0 } = {}) {
+  const msg = prepararRecuperacaoReceitas(reg, tipo, { cupom, expiraEm });
+  if (!msg) return { enviado: false, motivo: 'mensagem ou cupom indisponível' };
+  return resend(reg.email, msg.assunto,
+    molduraReceitas(msg.titulo, msg.miolo, { recuperacao: true }), msg.text,
+    agendarEm, 'suporte@isabellabianchi.com.br', anexosMarcaPulso());
+}
 
 // tipo: 'pix1' (Pix gerado e não pago), 'pix2' (dia seguinte), 'cartao' (pagamento recusado)
 export async function enviarRecuperacao(reg, tipo, { pix = '', agendarEm = '' } = {}) {
