@@ -76,6 +76,14 @@ async function agendarRecuperacaoReceitas(reg, situacao, pedidoId = '') {
       return;
     }
     await cmd(['SET', key, JSON.stringify({ itens, pedidoId }), 'EX', TTL]);
+    // Um pagamento ou descadastro pode acontecer ENQUANTO o Resend agenda os e-mails.
+    // Reconfira após gravar os IDs para poder cancelá-los sem deixar mensagens órfãs.
+    const concluiu = (await cmd(['GET', chaveCompradorReceitas('receitas_essencial', reg.email)])) ||
+      (await cmd(['GET', chaveCompradorReceitas('receitas_premium', reg.email)]));
+    if (concluiu || await cmd(['GET', chaveParar(reg.email)])) {
+      await cancelarRecuperacao(reg.produto, reg.email, reg.avulso);
+      return;
+    }
     // Um WhatsApp por comprador, apenas com autorização opcional registrada no checkout.
     if (reg.whatsappRecuperacaoAutorizado === true && process.env.RECUPERACAO_WHATSAPP_RECEITAS === '1') {
       await agendarAvisoWhatsAppReceitas(pedidoId).catch((erro) =>
