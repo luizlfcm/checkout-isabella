@@ -73,7 +73,7 @@ test('WhatsApp envia um único link pessoal da biblioteca com todos os materiais
     assert.match(basico, /Seu pagamento foi confirmado/);
     assert.match(basico, /3 materiais da sua compra/);
     assert.match(basico, /biblioteca digital/i);
-    assert.match(basico, /Abra.*PDF/i);
+    assert.match(basico, /Abrir PDF/i);
     assert.match(basico, /suporte@isabellabianchi\.com\.br/);
     assert.match(basico, /Isabella Bianchi e Luiz Miranda/);
     assert.match(basico, /\/materiais\.html\?t=/);
