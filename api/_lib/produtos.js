@@ -129,6 +129,7 @@ export function precoTeste() {
 }
 export const precoItem = (p) => (precoTeste() ? precoTeste() / 100 : p);
 
+
 // Variáveis de ambiente do pixel/CAPI: META_PIXEL_ID_FIRME etc.
 export const envId = (id) => String(PRODUTOS[id]?.pixelDe || id).toUpperCase();
 

@@ -52,7 +52,10 @@ const CONFIG_ENV = [
 
 // Não cobrar enquanto não for possível enviar ambos os canais e cada PDF vendido.
 export function entregaPronta(produto, bumps = []) {
-  if (process.env.RECEITAS_ATIVAS !== '1' || !ehReceitas(produto)) return false;
+  // Produção usa um interruptor independente, sem liberar o Preview automaticamente.
+  const ativaEmProducao = process.env.VERCEL_ENV === 'production' &&
+    process.env.RECEITAS_PRODUCAO_ATIVAS === '1';
+  if (!ehReceitas(produto) || (process.env.RECEITAS_ATIVAS !== '1' && !ativaEmProducao)) return false;
   if (!CONFIG_ENV.every((k) => !!String(process.env[k] || '').trim())) return false;
   if (String(process.env.RECEITAS_DOWNLOAD_SECRET).length < 32) return false;
   // Impede cobrar quando um endpoint ou nome de bucket obviamente não pode funcionar.
@@ -178,7 +181,7 @@ const chaveWhatsApp = (id, parte) => `chk_wa_receitas:${id}:${parte}`;
 const prazoRegistro = String(60 * 60 * 24 * 90);
 // Evita disparar vários anexos consecutivos sem intervalo. Pausa limitada para
 // não alongar demais a execução de pagamentos/webhooks na Vercel.
-const intervaloEntrePdfsMs = 1500;
+const intervaloEntrePdfsMs = 7000;
 const aguardarEnvio = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function postarEvolution(host, instance, key, rota, corpo) {
@@ -204,7 +207,9 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
 
   const arquivos = arquivosDaCompra(reg.produto, reg.bumps);
   const documentos = arquivos.map((item, i) => ({
-    ...item, ordem: i + 1, url: urlDocumentoWhatsApp(orderId, item.slug),
+    ...item, ordem: i + 1,
+    // Link privado permanente para contingência e controle de acesso por pedido.
+    url: urlDocumentoWhatsApp(orderId, item.slug),
     nomeArquivo: chaveObjetoR2(item.slug).split('/').pop(),
   }));
   if (documentos.some((a) => !a.url)) return { enviado: false, motivo: 'documentos privados não configurados' };
@@ -237,7 +242,9 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
           number: num,
           mediatype: 'document',
           mimetype: 'application/pdf',
-          media: doc.url,
+          // Produção: cada anexo assinado na hora, direto do R2 (sem proxy Vercel).
+          // Preview mantém a rota privada de homologação anterior.
+          media: process.env.VERCEL_ENV === 'production' ? assinarUrlR2(doc.slug) : doc.url,
           fileName: doc.nomeArquivo,
           caption: `📘 ${String(doc.ordem).padStart(2, '0')}/${documentos.length} · ${doc.nome}`,
         });
