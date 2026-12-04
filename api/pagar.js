@@ -108,7 +108,15 @@ export default async function handler(req, res) {
     atrib, whatsapp, whatsappRecuperacaoAutorizado: ehReceitas(b.produto) && b.whatsappRecuperacaoAutorizado === true,
     produto: String(b.produto), avulso: calc.avulso ? calc.avulso.id : '', email, nome, flags: calc.flags, bumps: calc.bumps, itens: calc.itens, valor: calc.valor, metodo, parcelas, desconto: calc.descontoRecuperacao ? 'recuperacao15' : calc.saida ? 'saida10' : '',
     fbp: b.fbp || '', fbc: fbcFinal, ip: fwd, ua: String(req.headers['user-agent'] || '').slice(0, 250),
-    url: String(req.headers.referer || '').slice(0, 250),
+    // Nunca encaminhar ao Pixel/CAPI o cupom assinado ou o e-mail incluído no link de recuperação.
+    url: (() => {
+      const origem = String(req.headers.referer || '').slice(0, 800);
+      if (!ehReceitas(b.produto)) return origem.slice(0, 250);
+      try {
+        const u = new URL(origem);
+        return u.protocol === 'https:' ? (u.origin + u.pathname).slice(0, 250) : '';
+      } catch { return ''; }
+    })(),
     criadoEm: new Date().toISOString(),
   };
   await salvarRegistro(data.id, reg);
