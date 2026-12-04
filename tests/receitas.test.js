@@ -7,6 +7,7 @@ import pagar from '../api/pagar.js';
 import { limiteParcelas } from '../api/_lib/parcelamento.js';
 import { gerarCupomReceitas, validarCupomReceitas, aplicarCupomReceitas, precoRecuperado } from '../api/_lib/desconto-recuperacao.js';
 import { prepararRecuperacaoReceitas } from '../api/_lib/email.js';
+import { agendarRecuperacao, cancelarRecuperacao } from '../api/_lib/recuperacao.js';
 import { destinoRecuperacaoWhatsApp } from '../api/_lib/fila-whatsapp.js';
 import processarEntrega from '../api/processar-entrega.js';
 import evento, { urlSemDadosDeCompra } from '../api/evento.js';
@@ -74,6 +75,95 @@ test('privacidade: CAPI das receitas não envia evento sem autorização', async
     assert.equal(status, 204);
     assert.equal(calls, 0);
   } finally { globalThis.fetch = old; }
+});
+
+test('integração simulada: Resend agenda 3 emails e QStash agenda 1 WhatsApp autorizado em 60min', async () => {
+  const envKeys = ['RECUPERACAO_RECEITAS','RECUPERACAO_WHATSAPP_RECEITAS','RECUPERACAO_DESCONTO_SECRET','KV_REST_API_URL','KV_REST_API_TOKEN','QSTASH_TOKEN','RESEND_API_KEY','CHECKOUT_URL'];
+  const env = keep(envKeys), originalFetch = globalThis.fetch;
+  const kv = new Map(), emails = [], fila = [], cancelados = [];
+  const ok = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
+  try {
+    Object.assign(process.env, {
+      RECUPERACAO_RECEITAS:'1', RECUPERACAO_WHATSAPP_RECEITAS:'1',
+      RECUPERACAO_DESCONTO_SECRET:'segredo-aleatorio-para-teste', KV_REST_API_URL:'https://kv.example.invalid',
+      KV_REST_API_TOKEN:'redis-falso', QSTASH_TOKEN:'qstash-falso', RESEND_API_KEY:'resend-falso',
+      CHECKOUT_URL:'https://pagamento.isabellabianchi.com.br',
+    });
+    globalThis.fetch = async (url, opts = {}) => {
+      const dest = String(url);
+      if (dest === 'https://kv.example.invalid') {
+        const [op, key, val, ...args] = JSON.parse(opts.body);
+        if (op === 'GET') return ok({ result: kv.has(key) ? kv.get(key) : null });
+        if (op === 'SET') {
+          if (args.includes('NX') && kv.has(key)) return ok({ result:null });
+          kv.set(key, val);
+          return ok({ result:'OK' });
+        }
+        if (op === 'DEL') { const had = kv.delete(key); return ok({result:had?1:0}); }
+        throw new Error('comando inesperado: ' + op);
+      }
+      if (dest === 'https://api.resend.com/emails') {
+        emails.push(JSON.parse(opts.body));
+        return ok({ id:'email_teste_' + emails.length });
+      }
+      if (dest.includes('api.resend.com/emails/') && dest.endsWith('/cancel')) {
+        cancelados.push(dest);
+        return ok({ id:'ok' });
+      }
+      if (dest.startsWith('https://qstash.upstash.io/v2/publish/')) {
+        fila.push({ url:dest, headers:opts.headers, body:opts.body });
+        return ok({ messageId:'qstash_test' });
+      }
+      throw new Error('rede real proibida no teste: ' + dest);
+    };
+    const reg = { produto:'receitas_premium', email:'teste.pulso@example.com', nome:'Ana Cliente',
+      whatsapp:'5521999999999', whatsappRecuperacaoAutorizado:true, valor:'29.90' };
+    await agendarRecuperacao(reg, 'pix', '', 'ORD01PULSOTESTEA000001');
+    assert.equal(emails.length, 3);
+    assert.deepEqual(emails.map(e => Math.round((Date.parse(e.scheduled_at) - Date.now())/60000)), [30, 360, 1440]);
+    assert.match(emails[2].subject, /15%/);
+    assert.equal(fila.length, 1);
+    assert.equal(fila[0].headers['Upstash-Delay'], '3600s');
+    assert.equal(fila[0].body, '');
+    assert.match(fila[0].url, /\/recuperacao$/);
+    await agendarRecuperacao(reg, 'pix', '', 'ORD01PULSOTESTEB000002');
+    assert.equal(emails.length, 3, 'não duplicar e-mails');
+    assert.equal(fila.length, 1, 'não duplicar agendamentos WhatsApp');
+    await cancelarRecuperacao(reg.produto, reg.email);
+    assert.equal(cancelados.length, 3, 'compra cancela os 3 e-mails agendados');
+  } finally {
+    restore(env); globalThis.fetch = originalFetch;
+  }
+});
+
+test('integração simulada: WhatsApp único continua elegível se Resend falhar', async () => {
+  const keys = ['RECUPERACAO_RECEITAS','RECUPERACAO_WHATSAPP_RECEITAS','RECUPERACAO_DESCONTO_SECRET','KV_REST_API_URL','KV_REST_API_TOKEN','QSTASH_TOKEN','RESEND_API_KEY','CHECKOUT_URL'];
+  const env = keep(keys), originalFetch = globalThis.fetch;
+  const kv = new Map(), calls = {wa:0,emails:0};
+  const ok = (body) => ({ok:true,status:200,json:async()=>body,text:async()=>JSON.stringify(body)});
+  try {
+    Object.assign(process.env, {
+      RECUPERACAO_RECEITAS:'1',RECUPERACAO_WHATSAPP_RECEITAS:'1',RECUPERACAO_DESCONTO_SECRET:'teste',
+      KV_REST_API_URL:'https://kv.example.invalid',KV_REST_API_TOKEN:'redis',QSTASH_TOKEN:'qstash',
+      RESEND_API_KEY:'resend', CHECKOUT_URL:'https://pagamento.isabellabianchi.com.br',
+    });
+    globalThis.fetch = async (url, opts={}) => {
+      const dest=String(url);
+      if (dest==='https://kv.example.invalid') {
+        const [op,key,val,...args]=JSON.parse(opts.body);
+        if(op==='GET')return ok({result:kv.get(key)??null});
+        if(op==='SET'){if(args.includes('NX')&&kv.has(key))return ok({result:null}); kv.set(key,val);return ok({result:'OK'});}
+        if(op==='DEL'){kv.delete(key);return ok({result:1});}
+      }
+      if(dest==='https://api.resend.com/emails'){calls.emails++;return{ok:false,status:503,text:async()=>'simulado'};}
+      if(dest.startsWith('https://qstash.upstash.io/v2/publish/')){calls.wa++;return ok({messageId:'teste'});}
+      throw new Error('rede inesperada: '+dest);
+    };
+    const reg={produto:'receitas_essencial',email:'teste.falha@example.com',nome:'Ana',whatsapp:'5521999999999',whatsappRecuperacaoAutorizado:true,valor:'19.99'};
+    await agendarRecuperacao(reg,'pix','','ORD01PULSOTESTEC000003');
+    assert.equal(calls.emails,3);
+    assert.equal(calls.wa,1);
+  } finally {restore(env);globalThis.fetch=originalFetch;}
 });
 
 test('recuperação Pulso: cupom pessoal de 15% válido 72h e aplicado somente ao guia', () => {
