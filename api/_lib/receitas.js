@@ -169,33 +169,32 @@ export function mensagemWhatsAppReceitas(reg, orderId) {
   if (!ehReceitas(reg.produto) || !orderId) return '';
   const quantidade = arquivosDaCompra(reg.produto, reg.bumps).length;
   const nome = String(reg.nome || '').trim().split(/\s+/)[0]
-    .replace(/[\r\n*~_]/g, '').slice(0, 35) || 'tudo bem';
-  const pasta = urlBiblioteca(orderId);
-  if (!pasta) return '';
+    .replace(/[\r\n*~_\x60]/g, '').slice(0, 35) || 'tudo bem';
+  const plano = reg.produto === 'receitas_premium' ? 'Premium' : 'Essencial';
   const teste = reg.testeEntrega === true || reg.testeHomologacao === true;
   const abertura = reg.testeHomologacao === true
-    ? '*HOMOLOGAÇÃO SANDBOX* — nenhuma cobrança real foi realizada.'
+    ? '*HOMOLOGAÇÃO SANDBOX* — nenhum valor real foi cobrado.'
     : teste
       ? '*TESTE DE ENTREGA* — nenhuma compra ou cobrança foi realizada.'
-      : '*Seu pagamento foi confirmado e seus materiais estão liberados!*';
+      : '✅ *Pagamento confirmado!* Seu *150 Almoços Fitness — ' + plano + '* está liberado.';
   return '💚 *PULSO | SAÚDE EM MOVIMENTO*\n\n' +
-    'Olá, ' + nome + '! ' + abertura + '\n\n' +
-    '📚 *Sua biblioteca digital está pronta!*\n\n' +
-    'Todos os *' + quantidade + ' materiais da sua compra*, incluindo os bônus e extras escolhidos, estão organizados em uma única página, numerados de 01 a ' +
-    String(quantidade).padStart(2, '0') + '.\n\n' +
-    '📂 *ACESSE SEUS MATERIAIS:*\n' + pasta + '\n\n' +
-    '*Como usar:*\n' +
-    '1️⃣ Toque no link acima.\n' +
-    '2️⃣ Escolha o material pelo nome e número.\n' +
-    '3️⃣ Toque em *Abrir PDF* para ler ou salvar no celular.\n\n' +
-    '📧 Também enviamos um e-mail da Pulso com os links dos materiais. Confira Spam e Promoções se necessário.\n\n' +
-    '🔒 O link é pessoal. Guarde esta mensagem e não compartilhe com outras pessoas.\n\n' +
+    'Olá, ' + nome + '!\n\n' + abertura + '\n\n' +
+    '📚 *Você receberá ' + quantidade + ' arquivos PDF diretamente neste WhatsApp*, como documentos separados e numerados, incluindo todos os bônus e extras adquiridos.\n\n' +
+    '📎 *Os documentos serão enviados a seguir, um por um.* Aguarde a mensagem de entrega concluída.\n\n' +
+    '*Como aproveitar:*\n' +
+    '1️⃣ Abra o primeiro PDF para começar pelas receitas.\n' +
+    '2️⃣ Salve os documentos no celular para consultar quando quiser.\n' +
+    '3️⃣ Confira também o e-mail da Pulso: ele contém links individuais para baixar todos os PDFs.\n\n' +
     '💬 Suporte: suporte@isabellabianchi.com.br\n' +
     '*Pulso Saúde em Movimento* · Isabella Bianchi e Luiz Miranda 💚';
 }
+
 const chaveWhatsApp = (id, parte) => `chk_wa_receitas:${id}:${parte}`;
 const prazoRegistro = String(60 * 60 * 24 * 90);
-// A pasta digital usa um único link; não há fila de anexos no WhatsApp.
+// Pausa entre documentos enviados para evitar sobrecarga na Evolution/WhatsApp.
+// 11 intervalos de 7 segundos no pacote completo de 12 PDFs.
+const intervaloEntrePdfsMs = 7000;
+const aguardarEnvio = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // A Evolution deve receber o PDF real, não uma página HTML de proteção
 // do Vercel Preview nem um redirecionamento intermediário.
@@ -222,14 +221,13 @@ async function postarEvolution(host, instance, key, rota, corpo) {
     method: 'POST',
     headers: { apikey: key, 'Content-Type': 'application/json' },
     body: JSON.stringify(corpo),
-    // O ebook principal tem quase 40 MB: a Evolution precisa de tempo para
-    // obter o PDF do R2 antes de responder à chamada de mídia.
+    // O ebook principal tem quase 40 MB: tempo para Evolution baixar do R2.
     signal: AbortSignal.timeout(rota === 'sendMedia' ? 75000 : 20000),
   });
   return r.ok;
 }
 
-export async function enviarWhatsAppReceitas(reg, orderId, { acessoAtivo } = {}) {
+export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardarEnvio, acessoAtivo } = {}) {
   const host = String(process.env.EVOLUTION_API_URL || '').replace(/\/$/, '');
   const instance = String(process.env.EVOLUTION_INSTANCE || '');
   const key = process.env.EVOLUTION_API_KEY;
@@ -237,22 +235,84 @@ export async function enviarWhatsAppReceitas(reg, orderId, { acessoAtivo } = {})
   if (!host.startsWith('https://') || !instance || !key || !/^55\d{10,11}$/.test(num)) {
     return { enviado: false, motivo: 'Evolution ou número não configurado' };
   }
-  const mensagem = mensagemWhatsAppReceitas(reg, orderId);
-  if (!mensagem) return { enviado: false, motivo: 'biblioteca não configurada' };
-  // Revogação de acesso é respeitada inclusive em reprocessamentos da fila.
-  if (acessoAtivo && !(await acessoAtivo('receitas150'))) {
-    return { enviado: false, motivo: 'acesso revogado durante a entrega' };
-  }
-  const keyWhatsApp = chaveWhatsApp(orderId, 'biblioteca');
+  const texto = mensagemWhatsAppReceitas(reg, orderId);
+  if (!texto) return { enviado: false, motivo: 'mensagem de entrega incompleta' };
+  const arquivos = arquivosDaCompra(reg.produto, reg.bumps);
+  if (!arquivos.length) return { enviado: false, motivo: 'nenhum PDF selecionado' };
+
   try {
-    if (await cmd(['GET', keyWhatsApp])) return { enviado: true, existente: true };
-    // Uma mensagem clara com um link pessoal, sem disparos em sequência.
-    const aceito = await postarEvolution(host, instance, key, 'sendText', { number: num, text: mensagem });
-    if (!aceito) return { enviado: false, motivo: 'Evolution não aceitou link da biblioteca' };
-    await cmd(['SET', keyWhatsApp, '1', 'EX', prazoRegistro]);
-    return { enviado: true, biblioteca: true, totalMateriais: arquivosDaCompra(reg.produto, reg.bumps).length };
+    // Idempotência por pedido e por PDF: retentativas não duplicam documentos aceitos.
+    const introKey = chaveWhatsApp(orderId, 'intro');
+    if (!(await cmd(['GET', introKey]))) {
+      if (!(await postarEvolution(host, instance, key, 'sendText', { number: num, text: texto }))) {
+        return { enviado: false, motivo: 'WhatsApp não aceitou mensagem inicial' };
+      }
+      await cmd(['SET', introKey, '1', 'EX', prazoRegistro]);
+    }
+
+    const falhas = [];
+    let tentativas = 0;
+    for (const [i, arquivo] of arquivos.entries()) {
+      const arquivoKey = chaveWhatsApp(orderId, arquivo.slug);
+      if (await cmd(['GET', arquivoKey])) continue;
+      try {
+        // Reembolso/revogação interrompe entregas pendentes.
+        if (acessoAtivo && !(await acessoAtivo(arquivo.slug))) {
+          return { enviado: false, motivo: 'acesso revogado durante a entrega' };
+        }
+        if (tentativas > 0) await aguardar(intervaloEntrePdfsMs);
+        tentativas++;
+        // Assinatura R2 gerada imediatamente antes do anexo: não passa pela Vercel.
+        const media = await urlPdfVerificadaR2(arquivo.slug);
+        const aceito = await postarEvolution(host, instance, key, 'sendMedia', {
+          number: num,
+          mediatype: 'document',
+          mimetype: 'application/pdf',
+          media,
+          fileName: chaveObjetoR2(arquivo.slug).split('/').pop(),
+          caption: `📘 ${String(i + 1).padStart(2, '0')}/${arquivos.length} · ${arquivo.nome}`,
+        });
+        if (!aceito) throw new Error('Evolution não aceitou o documento');
+        await cmd(['SET', arquivoKey, '1', 'EX', prazoRegistro]);
+      } catch (e) {
+        console.error('Evolution: documento pendente', { orderId, arquivo: arquivo.slug, motivo: e?.message });
+        falhas.push(arquivo);
+      }
+    }
+
+    if (falhas.length) {
+      // Contingência: link direto do R2 no Preview protegido, link pessoal em Production.
+      const fallbackKey = chaveWhatsApp(orderId, 'fallback');
+      if (!(await cmd(['GET', fallbackKey]))) {
+        const preview = process.env.VERCEL_ENV === 'preview' && process.env.RECEITAS_ATIVAS !== '1';
+        const links = falhas.map((a) => '• *' + a.nome + '*\n' +
+          (preview ? assinarUrlR2(a.slug, new Date(), 86400) : linkArquivo(orderId, a.slug)));
+        const aviso = 'Alguns documentos ainda não puderam ser anexados. ' +
+          'Estamos tentando concluir a entrega; você também pode acessar os PDFs pelos links abaixo:\n\n' +
+          links.join('\n\n') +
+          '\n\nSuporte: suporte@isabellabianchi.com.br\n*Pulso Saúde em Movimento* 💚';
+        if (await postarEvolution(host, instance, key, 'sendText', { number: num, text: aviso })) {
+          await cmd(['SET', fallbackKey, '1', 'EX', prazoRegistro]);
+        }
+      }
+      return { enviado: false, motivo: falhas.length + ' documento(s) aguardando reenvio' };
+    }
+
+    const finalKey = chaveWhatsApp(orderId, 'concluido');
+    if (!(await cmd(['GET', finalKey]))) {
+      const recado = reg.testeEntrega === true || reg.testeHomologacao === true
+        ? '✅ *Teste concluído!* A Evolution aceitou os ' + arquivos.length +
+          ' documentos PDF. Confirme no celular se todos chegaram e abrem corretamente. Nenhuma cobrança foi realizada.'
+        : '🎉 *Entrega concluída!* Seus ' + arquivos.length +
+          ' PDFs foram enviados acima. Salve os materiais e guarde também o e-mail com os links de download.';
+      if (!(await postarEvolution(host, instance, key, 'sendText', { number: num, text: recado }))) {
+        return { enviado: false, motivo: 'mensagem final pendente' };
+      }
+      await cmd(['SET', finalKey, '1', 'EX', prazoRegistro]);
+    }
+    return { enviado: true, totalMateriais: arquivos.length };
   } catch (e) {
-    console.error('Evolution: biblioteca pendente', { orderId, motivo: e?.message });
-    return { enviado: false, motivo: 'falha temporária no envio da biblioteca' };
+    console.error('Evolution: entrega interrompida', { orderId, motivo: e?.message });
+    return { enviado: false, motivo: 'falha temporária no envio de documentos' };
   }
 }
