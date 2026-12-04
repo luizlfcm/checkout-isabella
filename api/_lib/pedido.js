@@ -162,8 +162,8 @@ export async function processarPedido(orderId) {
       } catch (e) { console.error('email entrega', e); await cmd(['DEL', `chk_mail:${orderId}`]).catch(() => {}); }
     }
     if (ehReceitas(reg.produto)) {
-      // O e-mail contém todos os PDFs e extras. QStash envia apenas o guia
-      // principal pelo WhatsApp, sem bloquear o webhook durante a entrega.
+      // O e-mail contém todos os PDFs e extras; QStash envia um único link
+      // para a biblioteca pessoal no WhatsApp, sem anexos sequenciais.
       // Falha ao colocar na fila lança erro para permitir reprocessar o pedido.
       const fila = await enfileirarWhatsApp(orderId);
       console.log('pedido: WhatsApp agendado', { orderId, ...fila });

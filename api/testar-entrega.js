@@ -169,9 +169,9 @@ export default async function handler(req, res) {
     return res.status(emailOk && whatsappOk ? 200 : 207).json({
       ok: emailOk && whatsappOk,
       email: emailOk ? 'Aceito pelo Resend' : 'Não confirmado',
-      whatsapp: whatsappOk ? 'Guia principal aceito pela Evolution (confirme abertura no aparelho)' : 'Não confirmado',
+      whatsapp: whatsappOk ? 'Link pessoal da biblioteca aceito pela Evolution (confirme abertura no aparelho)' : 'Não confirmado',
       plano: reg.produto, bumps: reg.bumps, totalPdf: slugs.length,
-      aviso: 'Nenhum pagamento foi gerado. WhatsApp: apenas guia principal; e-mail: todos os PDFs, com links diretos do R2 válidos por 24 horas.',
+      aviso: 'Nenhum pagamento foi gerado. WhatsApp: link pessoal da biblioteca com todos os PDFs. E-mail: links diretos do R2 válidos por 24 horas.',
     });
   } catch {
     return res.status(503).json({ error: 'Falha ao preparar o teste. Não foi criada cobrança.' });
