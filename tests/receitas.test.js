@@ -181,6 +181,7 @@ test('checkout só ativa com credenciais de entrega e não precisa de 12 variáv
     assert.equal(entregaPronta('receitas_essencial'), false);
     process.env.VERCEL_ENV = 'production';
     process.env.HOMOLOGACAO_COMPRA_REAL = '1';
+    for (const a of Object.values(ARQUIVOS)) delete process.env[a.env];
     assert.equal(entregaPronta('receitas_premium'), true);
     assert.equal(entregaPronta('receitas_essencial'), false);
     process.env.HOMOLOGACAO_COMPRA_REAL = '0';
