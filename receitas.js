@@ -18,6 +18,7 @@
   let bin = '';
   let paymentMethodId = '';
   let installments = {};
+  let installmentRequest = 0;
   let selected = new Set();
   let sending = false;
   let retryKey = '';
@@ -94,11 +95,23 @@
     if (!cfg) return;
     const rows = [{ nome: cfg.produto.nome, preco: basePrice() }, ...(cfg.produto.bumps || []).filter((b) => selected.has(b.id)).map((b) => ({ nome: b.nome, preco: Number(b.preco) }))];
     $('summary-lines').innerHTML = rows.map((r) => `<div class="summary-line"><span>${escape(r.nome)}</span><span>${brl(r.preco)}</span></div>`).join('');
-    $('summary-total').textContent = brl(total());
+    const custo = metodo === 'card' ? installments[Number($('card-installments').value)] : null;
+    const totalCartao = custo ? Number(custo.total_amount) : total();
+    const comJuros = custo && totalCartao > total() + 0.009;
+    $('summary-total-label').textContent = custo ? (comJuros ? 'Total no cartão (com juros)' : 'Total no cartão') : 'Total a pagar';
+    $('summary-total').textContent = brl(totalCartao);
+    $('summary-installments').hidden = !custo;
+    if (custo) {
+      const juros = Math.max(0, Math.round((totalCartao - total()) * 100) / 100);
+      $('summary-installments').textContent = `${custo.installments}x de ${brl(custo.installment_amount)} · ${comJuros ? 'Juros: ' + brl(juros) : 'Sem juros'}`;
+      $('installment-note').textContent = comJuros
+        ? `Parcelamento com juros: total ${brl(totalCartao)} (juros de ${brl(juros)}), conforme Mercado Pago.`
+        : 'Parcelamento sem juros para esta opção, conforme consulta do Mercado Pago.';
+    }
     const btn = $('buy-button');
     if (cfg.checkoutAtivo) {
-      btn.disabled = sending;
-      btn.textContent = sending ? 'Aguarde…' : (metodo === 'pix' ? `GERAR PIX · ${brl(total())}` : `PAGAR COM CARTÃO · ${brl(total())}`);
+      btn.disabled = sending || (metodo === 'card' && (!paymentMethodId || !custo));
+      btn.textContent = sending ? 'Aguarde…' : (metodo === 'pix' ? `GERAR PIX · ${brl(total())}` : `PAGAR COM CARTÃO · ${brl(totalCartao)}`);
     } else { btn.disabled = true; btn.textContent = 'CHECKOUT EM CONFIGURAÇÃO'; }
     $('not-ready').hidden = !!cfg.checkoutAtivo;
   }
@@ -171,7 +184,11 @@
         const next = data?.bin || '';
         if (next === bin) return;
         bin = next; paymentMethodId = ''; installments = {};
-        $('card-installments').innerHTML = `<option value="1">1x de ${brl(total())}</option>`;
+        installmentRequest++;
+        $('card-installments').disabled = true;
+        $('card-installments').innerHTML = '<option value="">Digite o cartão para consultar as parcelas</option>';
+        $('installment-note').textContent = 'Parcelas e juros calculados pelo Mercado Pago para seu cartão.';
+        showSummary();
         if (!bin) return;
         try {
           const res = await mp.getPaymentMethods({ bin });
@@ -184,15 +201,47 @@
   }
   async function loadInstallments() {
     if (!mp || !bin) return;
+    const seq = ++installmentRequest;
+    const binAtual = bin;
+    const amount = total();
+    const campo = $('card-installments');
+    const anterior = campo.value;
+    installments = {};
+    campo.disabled = true;
+    campo.innerHTML = '<option value="">Consultando parcelas...</option>';
+    $('installment-note').textContent = 'Consultando parcelas e juros diretamente no Mercado Pago...';
+    showSummary();
     try {
-      const amount = total();
-      const response = await mp.getInstallments({ amount: String(amount), bin, paymentTypeId: 'credit_card' });
-      if (amount !== total()) return; // um bump foi alterado enquanto consultávamos
-      const options = response?.[0]?.payer_costs || [];
-      installments = Object.fromEntries(options.filter((c) => c.installments <= 3).map((c) => [c.installments, c]));
-      $('card-installments').innerHTML = Object.values(installments).map((c) => `<option value="${c.installments}">${c.installments}x de ${brl(c.installment_amount)}${c.installments > 1 ? ` (total ${brl(c.total_amount)})` : ' à vista'}</option>`).join('') || `<option value="1">1x de ${brl(total())}</option>`;
-      $('installment-note').textContent = 'As parcelas e os juros, quando houver, são informados pelo Mercado Pago.';
-    } catch { $('card-installments').innerHTML = `<option value="1">1x de ${brl(total())}</option>`; }
+      const response = await mp.getInstallments({ amount: amount.toFixed(2), bin: binAtual, locale: 'pt-BR' });
+      if (seq !== installmentRequest || binAtual !== bin || amount !== total()) return;
+      // A bandeira e o valor determinam as condições. Nunca inventar juros ou parcelas.
+      const quote = (Array.isArray(response) ? response : []).find((item) =>
+        item.payment_method_id === paymentMethodId || item.payment_type_id === 'credit_card') || response?.[0];
+      const max = Math.max(1, Math.min(12, Number(cfg?.maxParcelas) || 12));
+      const options = (quote?.payer_costs || []).filter((c) =>
+        Number.isInteger(c.installments) && c.installments >= 1 && c.installments <= max &&
+        Number.isFinite(Number(c.installment_amount)) && Number(c.installment_amount) > 0 &&
+        Number.isFinite(Number(c.total_amount)) && Number(c.total_amount) >= amount - 0.01)
+        .sort((a, b) => a.installments - b.installments);
+      installments = Object.fromEntries(options.map((c) => [c.installments, c]));
+      if (!options.length) throw new Error('Sem condições de parcelamento retornadas pelo Mercado Pago');
+      campo.innerHTML = options.map((c) => {
+        const comJuros = Number(c.total_amount) > amount + 0.009;
+        const detalhe = c.installments === 1 ? 'à vista'
+          : comJuros ? 'com juros' : 'sem juros';
+        return `<option value="${c.installments}">${c.installments}x de ${brl(c.installment_amount)} · ${detalhe} · total ${brl(c.total_amount)}</option>`;
+      }).join('');
+      campo.value = installments[Number(anterior)] ? anterior : String(options[0].installments);
+      campo.disabled = false;
+      showSummary();
+    } catch {
+      if (seq !== installmentRequest || binAtual !== bin) return;
+      installments = {};
+      campo.disabled = true;
+      campo.innerHTML = '<option value="">Não foi possível consultar as parcelas</option>';
+      $('installment-note').textContent = 'Não foi possível consultar as opções reais do cartão. Confira os dados ou tente novamente; você também pode pagar por Pix.';
+      showSummary();
+    }
   }
 
   function phoneMask(e) {
@@ -215,6 +264,9 @@
     if (!/^\d{10,11}$/.test(number)) { $('buyer-phone').focus(); return 'Digite seu WhatsApp com DDD.'; }
     if (metodo === 'card' && (!cardFields || !paymentMethodId || !$('card-name').value.trim() || onlyDigits($('card-cpf').value).length !== 11)) {
       return 'Preencha os dados do cartão e o CPF do titular.';
+    }
+    if (metodo === 'card' && !installments[Number($('card-installments').value)]) {
+      return 'Consulte e escolha um parcelamento válido antes de pagar.';
     }
     buyerEmail = email; buyerPhone = number;
     return '';
@@ -302,6 +354,7 @@
     $('method-card').addEventListener('click', () => setMethod('card'));
     $('buyer-phone').addEventListener('input', phoneMask);
     $('card-cpf').addEventListener('input', cpfMask);
+    $('card-installments').addEventListener('change', showSummary);
     $('buy-button').addEventListener('click', pay);
     $('copy-pix').addEventListener('click', copyPix);
     $('back-payment').addEventListener('click', () => visible('checkout-form'));
