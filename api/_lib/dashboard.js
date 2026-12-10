@@ -1,14 +1,15 @@
 // Avisa o dashboard de vendas (Ads x Faturamento) das vendas/reembolsos e do status dos pedidos do checkout próprio.
 // Configuração (Vercel): DASHBOARD_URL (ex.: https://seu-dashboard.vercel.app) e
-// DASHBOARD_WEBHOOK_SECRET (o mesmo valor de CHECKOUT_WEBHOOK_SECRET no dashboard).
-// Em modo de teste só envia se DASHBOARD_ACEITA_TESTE=1 (para validar a integração; apague depois). Nunca envia em modo de teste (preço de teste ou Pix de teste) para não sujar o dashboard.
+// DASHBOARD_WEBHOOK_SECRET (chave exclusiva CHECKOUT_WEBHOOK_SECRET_PULSO no dashboard).
+// Preview e modo de teste nunca enviam eventos financeiros. A sondagem de integração não grava dados.
 import { precoTeste } from './produtos.js';
 
 async function enviar(corpo, timeoutMs = 8000) {
   const base = String(process.env.DASHBOARD_URL || '').trim().replace(/\/$/, '');
   const segredo = process.env.DASHBOARD_WEBHOOK_SECRET;
   if (!base || !segredo) return { enviado: false, motivo: 'dashboard não configurado', semTentar: true };
-  if ((precoTeste() || process.env.MP_MODO_TESTE === '1') && process.env.DASHBOARD_ACEITA_TESTE !== '1') return { enviado: false, motivo: 'modo de teste', semTentar: true };
+  if (corpo.evento !== 'INTEGRATION_CHECK' && (process.env.VERCEL_ENV === 'preview' || precoTeste() || process.env.MP_MODO_TESTE === '1')) return { enviado: false, motivo: 'modo de teste ou preview', semTentar: true };
+  if (corpo.evento !== 'INTEGRATION_CHECK' && !['receitas_essencial','receitas_premium'].includes(corpo.produto)) return { enviado: false, motivo: 'produto fora da homologação Pulso', semTentar: true };
   try {
     const r = await fetch(`${base}/api/webhooks/checkout`, {
       method: 'POST',
@@ -26,7 +27,7 @@ async function enviar(corpo, timeoutMs = 8000) {
 
 export function notificarDashboard(evento, orderId, reg, itens, extra = {}) {
   return enviar({
-    evento, pedido: orderId, itens, email: reg.email, nome: reg.nome || '', metodo: reg.metodo || 'pix',
+    evento, pedido: orderId, produto: reg.produto, itens, email: reg.email, nome: reg.nome || '', metodo: reg.metodo || 'pix',
     data: new Date().toISOString(), recuperada: !!extra.recuperada, atrib: reg.atrib || {},
     tipoApp: extra.tipoApp || '', recompra: !!extra.recompra, atribCliente: extra.atribCliente || {},
   });
@@ -41,4 +42,9 @@ export function notificarStatus(orderId, reg, itens, status, detalhe = '') {
     email: reg.email, nome: reg.nome || '', metodo: reg.metodo || 'pix',
     criadoEm: reg.criadoEm || new Date().toISOString(), data: new Date().toISOString(), atrib: reg.atrib || {},
   }, 2500);
+}
+
+// Somente uma prova de autenticação, nunca uma compra.
+export async function testarDashboard() {
+  return enviar({ evento: 'INTEGRATION_CHECK' });
 }

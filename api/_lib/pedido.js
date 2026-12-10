@@ -126,7 +126,7 @@ async function avisarDashboard(evento, orderId, reg, chave) {
   if (evento === 'PURCHASE_APPROVED') origem = await origemDoCliente(orderId, reg);
   const r = await notificarDashboard(evento, orderId, reg, itensDoPedido(reg), { recuperada, ...origem });
   console.log('pedido: dashboard', { orderId, evento, enviado: r.enviado, motivo: r.motivo, status: r.status });
-  if (!r.enviado && !r.semTentar) await cmd(['DEL', chave]).catch(() => {});
+  if (!r.enviado) await cmd(['DEL', chave]).catch(() => {});
 }
 
 export async function processarPedido(orderId) {
