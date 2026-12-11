@@ -55,22 +55,29 @@ async function checarEvolution() {
   const host = String(process.env.EVOLUTION_API_URL || '').replace(/\/$/, '');
   const key = String(process.env.EVOLUTION_API_KEY || '');
   const inst = String(process.env.EVOLUTION_INSTANCE || '');
-  if (!host.startsWith('https://') || !key || !inst) return false;
+  if (!host.startsWith('https://') || !key || !inst) {
+    return { conectada: false, motivo: 'configuracao_incompleta' };
+  }
   try {
     const r = await fetch(`${host}/instance/connectionState/${encodeURIComponent(inst)}`, {
       headers: { apikey: key }, signal: AbortSignal.timeout(10000),
     });
-    if (!r.ok) return false;
+    if (!r.ok) return { conectada: false, motivo: `http_${r.status}` };
     const body = await r.json();
-    return body?.instance?.state === 'open';
-  } catch { return false; }
+    const estado = body?.instance?.state;
+    if (estado === 'open') return { conectada: true };
+    const motivo = ['close', 'connecting'].includes(estado) ? estado : 'estado_desconhecido';
+    return { conectada: false, motivo };
+  } catch {
+    return { conectada: false, motivo: 'sem_resposta_valida' };
+  }
 }
 
 async function verificar() {
   const arquivos = await Promise.all(Object.keys(ARQUIVOS).map(checarArquivo));
   let redis = false;
   try { redis = (await cmd(['PING'])) === 'PONG'; } catch { /* sem log de tokens */ }
-  const evolution = await checarEvolution();
+  const { conectada: evolution, motivo: evolutionMotivo } = await checarEvolution();
   const emailConfigurado = !!String(process.env.RESEND_API_KEY || '').trim() &&
     !!String(process.env.EMAIL_FROM || '').trim();
   const downloadConfigurado = String(process.env.RECEITAS_DOWNLOAD_SECRET || '').length >= 32 &&
@@ -80,7 +87,7 @@ async function verificar() {
     ok: arquivos.every((x) => x.ok) && redis && evolution && emailConfigurado && downloadConfigurado && destinos,
     r2: { encontrados: arquivos.filter((a) => a.ok).length, total: arquivos.length,
       pendentes: arquivos.filter((a) => !a.ok).map((a) => ({ arquivo: a.slug, http: a.http })) },
-    redis, evolution, emailConfigurado, downloadConfigurado, destinos,
+    redis, evolution, evolutionMotivo, emailConfigurado, downloadConfigurado, destinos,
   };
 }
 
