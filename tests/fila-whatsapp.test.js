@@ -93,8 +93,8 @@ test('agendamento QStash é persistido no Redis e não publica duplicado em webh
     assert.equal(publicados[0].headers['Upstash-Timeout'], '295s');
     assert.equal(publicados[0].headers['Upstash-Retries'], '8');
     assert.equal(publicados[0].headers['Upstash-Delay'], '3s');
-    assert.equal(redis.get('chk_wa_fila:' + pedido), 'msg-test');
-    redis.set('chk_wa:' + pedido, '1');
+    assert.equal(redis.get('pulso:dev:chk_wa_fila:' + pedido), 'msg-test');
+    redis.set('pulso:dev:chk_wa:' + pedido, '1');
     assert.equal((await enfileirarWhatsApp(pedido)).concluido, true);
     assert.equal(publicados.length, 1);
   } finally { globalThis.fetch = original; restaurar(old); }
@@ -119,11 +119,11 @@ test('worker recusa chamada sem assinatura e reenvia apenas o PDF pendente', asy
       EVOLUTION_API_KEY: 'chave-evolution',
       EVOLUTION_INSTANCE: 'pulso',
     });
-    redis.set('chk_order:' + pedido, JSON.stringify({
+    redis.set('pulso:dev:chk_order:' + pedido, JSON.stringify({
       produto: 'receitas_essencial', nome: 'Ana', whatsapp: '5521999999999', bumps: [],
     }));
-    redis.set('chk_paid:' + pedido, '1');
-    redis.set('chk_receitas_access:' + pedido, JSON.stringify({
+    redis.set('pulso:dev:chk_paid:' + pedido, '1');
+    redis.set('pulso:dev:chk_receitas_access:' + pedido, JSON.stringify({
       ativo: true, slugs: ['receitas150', 'substituicoes', 'lista'],
     }));
     globalThis.fetch = async (url, opt) => {
@@ -162,18 +162,18 @@ test('worker recusa chamada sem assinatura e reenvia apenas o PDF pendente', asy
     const primeira = await executarEntregaWhatsApp(pedido, { aguardar: async () => {} });
     assert.equal(primeira.ok, false);
     assert.equal(medias.length, 3);
-    assert.equal(redis.has('chk_wa:' + pedido), false);
+    assert.equal(redis.has('pulso:dev:chk_wa:' + pedido), false);
     assert.ok(mensagens.some((m) => m.text.includes('não puderam ser anexados')));
 
     const segunda = await executarEntregaWhatsApp(pedido, { aguardar: async () => {} });
     assert.equal(segunda.ok, true);
     assert.equal(medias.length, 4); // apenas o arquivo que falhou é repetido
-    assert.equal(redis.get('chk_wa:' + pedido), '1');
+    assert.equal(redis.get('pulso:dev:chk_wa:' + pedido), '1');
     const terceira = await executarEntregaWhatsApp(pedido, { aguardar: async () => {} });
     assert.equal(terceira.ok, true);
     assert.equal(medias.length, 4); // worker repetido não reenvia documentos
-    redis.delete('chk_wa:' + pedido);
-    redis.delete('chk_receitas_access:' + pedido); // reembolso antes do retry
+    redis.delete('pulso:dev:chk_wa:' + pedido);
+    redis.delete('pulso:dev:chk_receitas_access:' + pedido); // reembolso antes do retry
     const revogado = await executarEntregaWhatsApp(pedido, { aguardar: async () => {} });
     assert.equal(revogado.ok, true);
     assert.equal(medias.length, 4);

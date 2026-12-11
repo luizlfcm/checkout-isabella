@@ -239,8 +239,8 @@ test('recuperação WhatsApp: cartão recusado recebe 1 aviso; compra aprovada r
   const idRecusado = 'ORD01PULSOTESTEREC000001', idAprovado = 'ORD01PULSOTESTEAPP000002';
   const reg = { produto:'receitas_essencial',email:'cartao@example.com',nome:'Ana',
     whatsapp:'5521999999999',whatsappRecuperacaoAutorizado:true,metodo:'card' };
-  kv.set('chk_order:'+idRecusado, JSON.stringify(reg));
-  kv.set('chk_order:'+idAprovado, JSON.stringify({...reg,email:'outra@example.com'}));
+  kv.set('pulso:dev:chk_order:'+idRecusado, JSON.stringify(reg));
+  kv.set('pulso:dev:chk_order:'+idAprovado, JSON.stringify({...reg,email:'outra@example.com'}));
   const enviados = [];
   const ok = body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stringify(body)});
   try {

@@ -169,7 +169,7 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
 
     // Simula a expiração da trava de uma hora e valida a entrega integral do
     // Premium com os três bumps, sem cobrar nem misturar materiais de clientes.
-    store.delete('chk_teste_entrega:envio');
+    store.delete('pulso:dev:chk_teste_entrega:envio');
     res = response();
     await handler(request('enviar', true, 'AUTORIZO_O_ENVIO_DE_TESTE', {
       produto: 'receitas_premium', bumps: ['airfryer_60', 'sobremesas_60', 'fibermaxxing_30'],
