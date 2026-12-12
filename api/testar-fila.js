@@ -1,3 +1,4 @@
+import { publicacaoQStash } from './_lib/fila-whatsapp.js';
 // Prova isolada do QStash: publicação, chamada assinada de volta e Redis.
 // Nunca cria pedidos, libera PDFs, chama Mercado Pago, Evolution ou Resend.
 // Só funciona durante a homologação, protegida pela mesma chave do teste de entrega.
@@ -33,7 +34,7 @@ async function publicar() {
 
   try {
     await cmd(['SET', CHAVE(id), 'pendente', 'EX', '900']);
-    const r = await fetch('https://qstash.upstash.io/v2/publish/' + destino(id), {
+    const r = await fetch(publicacaoQStash(destino(id)), {
       method: 'POST',
       headers: {
         Authorization: 'Bearer ' + String(process.env.QSTASH_TOKEN).trim(),
