@@ -6,6 +6,8 @@
   const slug = location.pathname.split('/').filter(Boolean)[1] || '';
   const produto = ['essencial', 'premium'].includes(slug) ? `receitas_${slug}` : '';
   const query = new URLSearchParams(location.search);
+  const homologacaoLink = new URLSearchParams(location.hash.slice(1)).get('homologacao') || '';
+  const homologacaoHeaders = homologacaoLink ? { 'x-pulso-homologacao': homologacaoLink } : {};
   // Links de recuperação incluem e-mail e cupom pessoal. Guardar a oferta apenas
   // nesta aba, remover dados privados da barra de endereços antes do Meta Pixel
   // e preservar o cupom se o comprador recarregar a página.
@@ -327,7 +329,7 @@
         const tk = await mp.fields.createCardToken({ cardholderName: $('card-name').value.trim(), identificationType: 'CPF', identificationNumber: onlyDigits($('card-cpf').value) });
         body.card = { token: tk.id, payment_method_id: paymentMethodId, cpf: onlyDigits($('card-cpf').value), installments: Number($('card-installments').value) || 1 };
       }
-      const response = await fetch('/api/pagar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const response = await fetch('/api/pagar', { method: 'POST', headers: { 'Content-Type': 'application/json', ...homologacaoHeaders }, body: JSON.stringify(body) });
       const data = await response.json();
       if (!response.ok) { retryKey = ''; paymentError(data.error || 'Não foi possível concluir. Confira os dados e tente novamente.'); return; }
       orderId = data.id; retryKey = '';
@@ -379,7 +381,7 @@
         params.set('cupom', cupomLink);
         params.set('email', emailLink);
       }
-      const response = await fetch('/api/config?' + params.toString(), { cache: 'no-store' });
+      const response = await fetch('/api/config?' + params.toString(), { cache: 'no-store', headers: homologacaoHeaders });
       if (!response.ok) throw new Error('Configuração não encontrada');
       cfg = await response.json();
     } catch { fail('Não conseguimos preparar o checkout. Tente novamente mais tarde.'); return; }
@@ -400,6 +402,7 @@
     $('buyer-phone').value = (query.get('whatsapp') || '').replace(/\D/g, '').slice(0, 11);
     renderBumps(); showSummary(); initPixel();
     $('method-pix').addEventListener('click', () => setMethod('pix'));
+    if (cfg.homologacao) $('method-card').style.display = 'none';
     $('method-card').addEventListener('click', () => setMethod('card'));
     $('buyer-phone').addEventListener('input', phoneMask);
     $('card-cpf').addEventListener('input', cpfMask);

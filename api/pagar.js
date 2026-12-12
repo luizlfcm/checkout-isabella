@@ -9,6 +9,8 @@ import { limiteParcelas } from './_lib/parcelamento.js';
 import { validarCupomReceitas, aplicarCupomReceitas, chaveCompradorReceitas } from './_lib/desconto-recuperacao.js';
 import { cmd } from './_lib/redis.js';
 
+import { homologacaoAtiva, PRECO_HOMOLOGACAO, reservarHomologacao, salvarPedidoHomologacao, TENTATIVA_HOMOLOGACAO } from './_lib/homologacao-real.js';
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export default async function handler(req, res) {
@@ -18,9 +20,16 @@ export default async function handler(req, res) {
   }
   const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
 
+  const homologacao = homologacaoAtiva(req, b.produto);
+  if (req.headers['x-pulso-homologacao'] && !homologacao) {
+    return res.status(403).json({ error: 'Link de teste inválido ou expirado.' });
+  }
+  if (homologacao && (b.metodo !== 'pix' || b.bumps?.length || b.avulso || b.cupom)) {
+    return res.status(400).json({ error: 'A compra de teste é de R$ 1 via Pix para o Essencial.' });
+  }
   let calc = calcular(String(b.produto || ''), Array.isArray(b.bumps) ? b.bumps : [], b.saida === true, String(b.avulso || ''));
   if (!calc) return res.status(400).json({ error: 'Produto inválido.' });
-  if (ehReceitas(b.produto) && !entregaPronta(b.produto, calc.bumps)) {
+  if (ehReceitas(b.produto) && !entregaPronta(b.produto, calc.bumps, homologacao)) {
     return res.status(503).json({ error: 'Checkout em configuração. Por favor, tente novamente mais tarde.' });
   }
 
@@ -47,7 +56,13 @@ export default async function handler(req, res) {
 
   // Mesma chave em retries de rede da mesma tentativa, evitando duplicar pedidos.
   // A validação mantém o checkout FIRME compatível com os clientes antigos.
-  const tentativa = /^[a-f\d-]{36}$/i.test(String(b.tentativa || '')) ? String(b.tentativa) : randomUUID();
+  if (homologacao) {
+    calc = { ...calc, valor: PRECO_HOMOLOGACAO.toFixed(2), centavos: PRECO_HOMOLOGACAO * 100,
+      itens: [{ ...calc.itens[0], valor: PRECO_HOMOLOGACAO }] };
+  }
+  const tentativaNormal = /^[a-f\d-]{36}$/i.test(String(b.tentativa || '')) ? String(b.tentativa) : randomUUID();
+
+  const tentativa = homologacao ? TENTATIVA_HOMOLOGACAO : tentativaNormal;
 
   const metodo = b.metodo === 'card' ? 'card' : 'pix';
   let parcelas = 1;
@@ -88,6 +103,9 @@ export default async function handler(req, res) {
     });
   }
 
+  if (homologacao && !await reservarHomologacao(orderBody, whatsapp)) {
+    return res.status(409).json({ error: 'Já existe uma tentativa de compra neste link.' });
+  }
   const { ok, status: http, data } = await mpFetch('/v1/orders', { method: 'POST', body: orderBody, idem: tentativa });
   if (!data?.id) {
     console.error('MP create order falhou', http, JSON.stringify(data));
@@ -98,7 +116,7 @@ export default async function handler(req, res) {
   const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
   // UTMs operacionais continuam disponíveis; identificadores de anúncios
   // só são armazenados com autorização explícita nos checkouts Pulso.
-  const adsAllowed = !ehReceitas(b.produto) || b.metaConsentimento === true;
+  const adsAllowed = !homologacao && (!ehReceitas(b.produto) || b.metaConsentimento === true);
   const atrib = {};
   for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'utm_id', 'src', 'sck', 'fbclid', 'ref', 'qsid', 'origem']) {
     if (k === 'fbclid' && !adsAllowed) continue;
@@ -107,6 +125,7 @@ export default async function handler(req, res) {
   }
   // iOS / navegador do Instagram nem sempre grava o cookie _fbc: reconstrói a partir do fbclid.
   const fbcFinal = adsAllowed ? (b.fbc || (atrib.fbclid ? `fb.1.${Date.now()}.${atrib.fbclid}` : '')) : '';
+  if (homologacao) Object.assign(atrib, { utm_source: 'homologacao', utm_campaign: 'pulso_pix_real' });
   const recWhatsAutorizado = ehReceitas(b.produto) && b.whatsappRecuperacaoAutorizado === true;
   const reg = {
     atrib, whatsapp, whatsappRecuperacaoAutorizado: recWhatsAutorizado,
@@ -114,7 +133,7 @@ export default async function handler(req, res) {
     whatsappRecuperacaoTexto: recWhatsAutorizado
       ? 'Autorizo a equipe Pulso a enviar um único lembrete pelo WhatsApp caso meu pagamento não seja concluído.' : '',
     whatsappRecuperacaoEm: recWhatsAutorizado ? new Date().toISOString() : '',
-    metaConsentimento: ehReceitas(b.produto) && b.metaConsentimento === true,
+    metaConsentimento: ehReceitas(b.produto) && adsAllowed,
     produto: String(b.produto), avulso: calc.avulso ? calc.avulso.id : '', email, nome, flags: calc.flags, bumps: calc.bumps, itens: calc.itens, valor: calc.valor, metodo, parcelas, desconto: calc.descontoRecuperacao ? 'recuperacao15' : calc.saida ? 'saida10' : '',
     fbp: adsAllowed ? (b.fbp || '') : '', fbc: fbcFinal, ip: fwd, ua: String(req.headers['user-agent'] || '').slice(0, 250),
     // Nunca encaminhar ao Pixel/CAPI o cupom assinado ou o e-mail incluído no link de recuperação.
@@ -129,6 +148,7 @@ export default async function handler(req, res) {
     criadoEm: new Date().toISOString(),
   };
   await salvarRegistro(data.id, reg);
+  if (homologacao) await salvarPedidoHomologacao(data.id);
 
   const pay = data.transactions?.payments?.[0] || {};
   const st = statusSimples(data);

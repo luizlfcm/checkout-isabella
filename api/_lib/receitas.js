@@ -51,11 +51,11 @@ const CONFIG_ENV = [
 ];
 
 // Não cobrar enquanto não for possível enviar ambos os canais e cada PDF vendido.
-export function entregaPronta(produto, bumps = []) {
+export function entregaPronta(produto, bumps = [], homologacaoReal = false) {
   // Produção usa um interruptor independente, sem liberar o Preview automaticamente.
   const ativaEmProducao = process.env.VERCEL_ENV === 'production' &&
     process.env.RECEITAS_PRODUCAO_ATIVAS === '1';
-  if (!ehReceitas(produto) || (process.env.RECEITAS_ATIVAS !== '1' && !ativaEmProducao)) return false;
+  if (!ehReceitas(produto) || (process.env.RECEITAS_ATIVAS !== '1' && !ativaEmProducao && !homologacaoReal)) return false;
   if (!CONFIG_ENV.every((k) => !!String(process.env[k] || '').trim())) return false;
   if (String(process.env.RECEITAS_DOWNLOAD_SECRET).length < 32) return false;
   // Impede cobrar quando um endpoint ou nome de bucket obviamente não pode funcionar.
