@@ -18,7 +18,7 @@ export default async function handler(req, res) {
   if (!dataId) return res.status(200).json({ ok: true, ignored: true });
 
   try {
-    const r = await processarPedido(dataId);
+    const r = await processarPedido(dataId, { repetirDashboard: true });
     return res.status(200).json({ ok: true, ...r });
   } catch (e) {
     console.error('mp-webhook', e);

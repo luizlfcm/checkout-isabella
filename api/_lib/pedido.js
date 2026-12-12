@@ -45,11 +45,12 @@ export function statusDetalhado(order) {
 export async function registrarStatus(orderId, reg, status, detalhe = '') {
   try {
     const chave = `chk_st:${orderId}`;
-    if ((await cmd(['GET', chave])) === status) return;
+    if ((await cmd(['GET', chave])) === status) return true;
     const r = await notificarStatus(orderId, reg, itensDoPedido(reg), status, detalhe);
     if (r.enviado) await cmd(['SET', chave, status, 'EX', String(60 * 60 * 24 * 90)]);
     else if (!r.semTentar) console.warn('pedido: status não enviado ao dashboard', { orderId, status, motivo: r.motivo, http: r.status });
-  } catch (e) { console.error('pedido: registrarStatus', e?.message); }
+    return r.enviado || r.semTentar === true;
+  } catch (e) { console.error('pedido: registrarStatus', e?.message); return false; }
 }
 
 async function anotarCapi(id, info) {
@@ -100,7 +101,7 @@ async function capiPurchase(reg, id) {
 // Itens do pedido para o dashboard (registros antigos, sem "itens", são recalculados).
 const itensDoPedido = (reg) => reg.itens || calcular(reg.produto, reg.bumps || [], reg.desconto === 'saida10', reg.avulso || '')?.itens || [];
 
-// Avisa o dashboard uma única vez por pedido; se falhar, libera a trava para a próxima chamada tentar de novo.
+// Marca o evento apenas depois que o dashboard confirma a gravação idempotente.
 // Guarda a origem do PRIMEIRO pedido aprovado do e-mail (só de compra pelo funil, nunca de link avulso do app) e devolve a etiqueta desta venda.
 async function origemDoCliente(orderId, reg) {
   try {
@@ -117,19 +118,22 @@ async function origemDoCliente(orderId, reg) {
   } catch (e) { return {}; }
 }
 
-async function avisarDashboard(evento, orderId, reg, chave) {
-  const trava = await cmd(['SET', chave, '1', 'NX', 'EX', String(60 * 60 * 24 * 90)]);
-  if (!trava) return;
-  const recuperada = evento === 'PURCHASE_APPROVED' && !!(await cmd(['GET', `chk_recup:${orderId}`]).catch(() => null));
-  // Venda dentro do app (link avulso) ou recompra de quem já comprou: etiqueta + origem do 1º pedido do cliente (campanha/anúncio que o trouxe).
-  let origem = {};
-  if (evento === 'PURCHASE_APPROVED') origem = await origemDoCliente(orderId, reg);
-  const r = await notificarDashboard(evento, orderId, reg, itensDoPedido(reg), { recuperada, ...origem });
-  console.log('pedido: dashboard', { orderId, evento, enviado: r.enviado, motivo: r.motivo, status: r.status });
-  if (!r.enviado && !r.semTentar) await cmd(['DEL', chave]).catch(() => {});
+async function avisarDashboard(evento, orderId, reg, chave, data) {
+  try {
+    if (await cmd(['GET', chave])) return true;
+    const recuperada = evento === 'PURCHASE_APPROVED' && !!(await cmd(['GET', `chk_recup:${orderId}`]).catch(() => null));
+    const origem = evento === 'PURCHASE_APPROVED' ? await origemDoCliente(orderId, reg) : {};
+    const r = await notificarDashboard(evento, orderId, reg, itensDoPedido(reg), { recuperada, ...origem, data });
+    console.log('pedido: dashboard', { orderId, evento, enviado: r.enviado, motivo: r.motivo, status: r.status });
+    if (r.enviado) await cmd(['SET', chave, '1', 'EX', String(60 * 60 * 24 * 90)]);
+    return r.enviado || r.semTentar === true;
+  } catch (erro) {
+    console.error('pedido: falha ao sincronizar dashboard', { orderId, evento, motivo: erro?.message });
+    return false;
+  }
 }
 
-export async function processarPedido(orderId) {
+export async function processarPedido(orderId, { repetirDashboard = false } = {}) {
   const { ok, data: order } = await mpFetch(`/v1/orders/${encodeURIComponent(orderId)}`);
   if (!ok) throw new Error(`MP order ${orderId} indisponível`);
   const status = statusSimples(order);
@@ -140,7 +144,8 @@ export async function processarPedido(orderId) {
   const produto = PRODUTOS[reg.produto];
   if (!produto) return { status, ignorado: true };
 
-  await registrarStatus(orderId, reg, statusDetalhado(order), order?.transactions?.payments?.[0]?.status_detail);
+  const statusNoDashboard = await registrarStatus(orderId, reg, statusDetalhado(order), order?.transactions?.payments?.[0]?.status_detail);
+  let eventoNoDashboard = true;
 
   if (status === 'aprovado') {
     if (ehReceitas(reg.produto)) await definirAcessoReceitas(orderId, reg, true);
@@ -186,7 +191,9 @@ export async function processarPedido(orderId) {
       const fila = await enfileirarWhatsApp(orderId);
       console.log('pedido: WhatsApp agendado', { orderId, ...fila });
     }
-    await avisarDashboard('PURCHASE_APPROVED', orderId, reg, `chk_dash:${orderId}`);
+    const atualizado = Date.parse(order.last_updated_date);
+    eventoNoDashboard = await avisarDashboard('PURCHASE_APPROVED', orderId, reg, `chk_dash:${orderId}`,
+      Number.isFinite(atualizado) ? new Date(atualizado).toISOString() : undefined);
   } else if (status === 'reembolsado') {
     if (ehReceitas(reg.produto)) await definirAcessoReceitas(orderId, reg, false);
     else await definirAcessos(reg.email, reg.flags, false, orderId);
@@ -199,7 +206,11 @@ export async function processarPedido(orderId) {
         if (!r.enviado) await cmd(['DEL', `chk_refmail:${orderId}`]);
       } catch (e) { console.error('email reembolso', e); await cmd(['DEL', `chk_refmail:${orderId}`]).catch(() => {}); }
     }
-    await avisarDashboard('PURCHASE_REFUNDED', orderId, reg, `chk_dashref:${orderId}`);
+    eventoNoDashboard = await avisarDashboard('PURCHASE_REFUNDED', orderId, reg, `chk_dashref:${orderId}`);
+  }
+  // O webhook pode ser repetido pelo Mercado Pago sem bloquear a tela de sucesso do comprador.
+  if (repetirDashboard && ehReceitas(reg.produto) && (!statusNoDashboard || !eventoNoDashboard)) {
+    throw new Error('Dashboard não confirmou o evento da Pulso');
   }
   return { status, email: reg.email };
 }

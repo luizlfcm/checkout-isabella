@@ -194,7 +194,7 @@ test('recuperação Pulso: e-mails com diferentes abordagens, link correto e val
   const old = keep(['RECUPERACAO_DESCONTO_SECRET']);
   try {
     process.env.RECUPERACAO_DESCONTO_SECRET = 'segredo-local-de-teste-nao-produção';
-    const agora = Date.UTC(2026,11,4,12);
+    const agora = Date.now();
     const reg = { produto:'receitas_premium', nome:'Ana Teste', email:'ana@exemplo.com', metodo:'pix', valor:'29.90' };
     const cupom = gerarCupomReceitas(reg.produto, reg.email, agora);
     const antes = prepararRecuperacaoReceitas(reg, 'rec30');
