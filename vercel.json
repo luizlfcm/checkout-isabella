@@ -1,5 +1,8 @@
 {
   "functions": {
+    "api/testar-entrega.js": {
+      "maxDuration": 300
+    },
     "api/processar-entrega.js": {
       "maxDuration": 300
     }
