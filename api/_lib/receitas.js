@@ -109,24 +109,12 @@ export function linkArquivo(id, slug) {
   return base && tok ? `${base}/api/baixar-receitas?t=${encodeURIComponent(tok)}` : '';
 }
 
-// A Evolution API identifica o MIME pela extensão da URL. O caminho termina em
-// .pdf e o rewrite da Vercel o direciona ao mesmo download autenticado.
-export function urlDocumentoWhatsApp(id, slug) {
-  const obj = ARQUIVOS[slug];
-  if (!obj) return '';
-  const nomeArquivo = chaveObjetoR2(slug).split('/').pop();
-  const base = String(process.env.CHECKOUT_URL || '').replace(/\/$/, '');
-  const token = tokenArquivo(id, slug);
-  if (!base.startsWith('https://') || !token || !/\.pdf$/i.test(nomeArquivo)) return '';
-  return `${base}/arquivo/${encodeURIComponent(token)}/${encodeURIComponent(nomeArquivo)}`;
-}
-
 const enc = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 const hmac = (key, str) => createHmac('sha256', key).update(str).digest();
 
 // AWS Signature V4, endpoint S3 compatível do R2. Uma URL só dura 10 minutos.
-export function assinarUrlR2(slug, agora = new Date()) {
+export function assinarUrlR2(slug, agora = new Date(), { download = false } = {}) {
   const obj = ARQUIVOS[slug];
   if (!obj) throw new Error('Arquivo desconhecido');
   const key = chaveObjetoR2(slug);
@@ -147,6 +135,12 @@ export function assinarUrlR2(slug, agora = new Date()) {
     'X-Amz-Expires': '600',
     'X-Amz-SignedHeaders': 'host',
   };
+  if (download) {
+    const nome = key.split('/').pop();
+    const nomeAscii = nome.replace(/[^A-Za-z0-9._-]/g, '_');
+    params['response-content-disposition'] = `attachment; filename="${nomeAscii}"; filename*=UTF-8''${enc(nome)}`;
+    params['response-content-type'] = 'application/pdf';
+  }
   const query = Object.keys(params).sort().map((k) => `${enc(k)}=${enc(params[k])}`).join('&');
   const canonical = `GET\n${path}\n${query}\nhost:${host}\n\nhost\nUNSIGNED-PAYLOAD`;
   const stringToSign = `AWS4-HMAC-SHA256\n${dataHora}\n${scope}\n${sha256(canonical)}`;
@@ -208,8 +202,7 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
   const arquivos = arquivosDaCompra(reg.produto, reg.bumps);
   const documentos = arquivos.map((item, i) => ({
     ...item, ordem: i + 1,
-    // Link privado permanente para contingência e controle de acesso por pedido.
-    url: urlDocumentoWhatsApp(orderId, item.slug),
+    url: linkArquivo(orderId, item.slug),
     nomeArquivo: chaveObjetoR2(item.slug).split('/').pop(),
   }));
   if (documentos.some((a) => !a.url)) return { enviado: false, motivo: 'documentos privados não configurados' };
@@ -242,9 +235,8 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
           number: num,
           mediatype: 'document',
           mimetype: 'application/pdf',
-          // Produção: cada anexo assinado na hora, direto do R2 (sem proxy Vercel).
-          // Preview mantém a rota privada de homologação anterior.
-          media: process.env.VERCEL_ENV === 'production' ? assinarUrlR2(doc.slug) : doc.url,
+          // A Evolution busca os bytes diretamente no R2, inclusive em Preview.
+          media: assinarUrlR2(doc.slug),
           fileName: doc.nomeArquivo,
           caption: `📘 ${String(doc.ordem).padStart(2, '0')}/${documentos.length} · ${doc.nome}`,
         });
@@ -260,7 +252,7 @@ export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardar
       // Se a mídia falhar, o cliente ainda consegue baixar os itens pelo link privado.
       const fallbackKey = chaveWhatsApp(orderId, 'fallback');
       if (!(await cmd(['GET', fallbackKey]))) {
-        const links = falhas.map((a) => `• *${a.nome}*\n${linkArquivo(orderId, a.slug)}`);
+        const links = falhas.map((a) => `• *${a.nome}*\n${a.url}`);
         const aviso = `Alguns documentos não puderam ser anexados agora. Você pode baixar esses PDFs com segurança pelos links abaixo:\n\n${links.join('\n\n')}\n\nOs mesmos acessos estão no seu e-mail. Se precisar de ajuda, escreva para suporte@isabellabianchi.com.br.\n\n*Pulso Saúde em Movimento* · Isabella Bianchi e Luiz Miranda 💚`;
         if (await postarEvolution(host, instance, key, 'sendText', { number: num, text: aviso })) {
           await cmd(['SET', fallbackKey, '1', 'EX', prazoRegistro]);

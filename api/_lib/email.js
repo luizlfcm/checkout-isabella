@@ -157,7 +157,7 @@ async function enviarEntregaReceitas(reg,orderId) {
       <td valign="top" style="font-size:15px;line-height:1.45;color:#071C36;font-weight:bold">${esc(item.nome)}<br><span style="font-size:12px;line-height:1.6;font-weight:normal;color:#64748B">Documento PDF · acesso pessoal</span></td>
       </tr></table>
       <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:10px"><tr><td bgcolor="#168B52" style="background-color:#168B52;border-radius:8px">
-      <a href="${esc(item.url)}" style="display:inline-block;border-radius:8px;padding:10px 16px;color:#FFFFFF;font-size:13px;line-height:1.3;font-weight:bold;text-decoration:none">ABRIR E BAIXAR PDF</a>
+      <a href="${esc(item.url)}" style="display:inline-block;border-radius:8px;padding:10px 16px;color:#FFFFFF;font-size:13px;line-height:1.3;font-weight:bold;text-decoration:none">BAIXAR PDF</a>
       </td></tr></table>
       </td></tr>`;
     }).join('');
@@ -172,16 +172,16 @@ async function enviarEntregaReceitas(reg,orderId) {
   <td style="padding:18px 20px">
     <span style="font-size:29px;line-height:1;color:#071C36;font-weight:bold">${links.length}</span>
     <span style="font-size:12px;line-height:1.6;color:#425466;font-weight:bold;letter-spacing:0.4px"> ${links.length===1?'MATERIAL DIGITAL':'MATERIAIS DIGITAIS'} DISPONÍVEIS</span><br>
-    <span style="font-size:12px;color:#64748B;line-height:1.8">Acesse pelo celular ou computador, sem instalar aplicativo.</span>
+    <span style="font-size:12px;color:#64748B;line-height:1.8">Baixe no celular ou computador.</span>
   </td></tr></table>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:22px"><tr><td align="center" bgcolor="#168B52" style="background-color:#168B52;border-radius:10px">
-    <a href="${esc(links[0].url)}" style="display:block;padding:17px 20px;color:#FFFFFF;text-decoration:none;font-size:16px;line-height:1.4;font-weight:bold">ABRIR MEU GUIA PRINCIPAL</a>
+    <a href="${esc(links[0].url)}" style="display:block;padding:17px 20px;color:#FFFFFF;text-decoration:none;font-size:16px;line-height:1.4;font-weight:bold">BAIXAR MEU GUIA PRINCIPAL</a>
   </td></tr></table>
   <p style="margin:11px 0 0;color:#64748B;font-size:12px;line-height:1.65;text-align:center">Ou escolha cada conteúdo separadamente na lista abaixo.</p>
   ${secoes}
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:27px;background-color:#FFF8EC;border-left:4px solid #D6A542"><tr><td style="padding:17px 19px">
   <strong style="font-size:14px;color:#071C36">Como aproveitar seus materiais</strong>
-  <p style="font-size:13px;line-height:1.75;color:#475569;margin:9px 0 0">1. Clique em <strong>Abrir e baixar PDF</strong> no conteúdo desejado.<br>2. Salve o arquivo no celular ou computador.<br>3. Consulte suas receitas e planejamentos quando precisar.</p>
+  <p style="font-size:13px;line-height:1.75;color:#475569;margin:9px 0 0">1. Clique em <strong>Baixar PDF</strong> no conteúdo desejado.<br>2. Encontre o arquivo na pasta de downloads do seu aparelho.<br>3. Consulte suas receitas e planejamentos quando precisar.</p>
   </td></tr></table>
   <p style="margin:20px 0 0;color:#475569;font-size:13px;line-height:1.75">${teste?'Confira se todos os PDFs abrem corretamente nos seus dispositivos.':'Este e-mail foi enviado para o endereço informado na compra. Guarde-o: os links são pessoais e dão acesso aos seus materiais digitais.'}</p>
   <p style="margin:13px 0 0;color:#64748B;font-size:12px;line-height:1.7">Os PDFs também são enviados como documentos pelo WhatsApp. O produto é digital; não inclui refeições prontas.</p>

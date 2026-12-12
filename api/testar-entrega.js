@@ -155,6 +155,25 @@ export default async function handler(req, res) {
   const dados = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const selecao = selecaoTeste(dados);
   if (!selecao) return res.status(400).json({ error: 'Plano ou order bumps de teste inválidos.' });
+  if (dados.acao === 'verificar-pdfs') {
+    if (process.env.VERCEL_ENV !== 'preview') return res.status(404).json({ error: 'Teste exclusivo do Preview.' });
+    const arquivos = await Promise.all(Object.keys(ARQUIVOS).map(async (slug) => {
+      try {
+        const resp = await fetch(assinarUrlR2(slug, undefined, { download: true }), {
+          headers: { Range: 'bytes=0-7' }, signal: AbortSignal.timeout(12000),
+        });
+        if (resp.status !== 206) {
+          await resp.body?.cancel();
+          return { slug, http: resp.status, pdf: false, download: false };
+        }
+        const inicio = Buffer.from(await resp.arrayBuffer()).toString('ascii');
+        return { slug, http: resp.status, pdf: inicio.startsWith('%PDF-'),
+          download: /^attachment;/.test(resp.headers.get('content-disposition') || '') };
+      } catch { return { slug, http: 0, pdf: false, download: false }; }
+    }));
+    const ok = arquivos.every((arquivo) => arquivo.pdf && arquivo.download);
+    return res.status(ok ? 200 : 207).json({ ok, arquivos });
+  }
   if (dados.acao === 'verificar') {
     const resultado = await verificar();
     return res.status(200).json({ ...resultado, previa: {
