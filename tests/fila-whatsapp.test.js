@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { enfileirarWhatsApp, destinoWhatsApp, assinaturaQStashValida } from '../api/_lib/fila-whatsapp.js';
+import { enfileirarWhatsApp, destinoWhatsApp, assinaturaQStashValida, publicacaoQStash } from '../api/_lib/fila-whatsapp.js';
 import handler, { executarEntregaWhatsApp } from '../api/processar-entrega.js';
 
-const nomes = ['KV_REST_API_URL', 'KV_REST_API_TOKEN', 'QSTASH_TOKEN',
+const nomes = ['KV_REST_API_URL', 'KV_REST_API_TOKEN', 'QSTASH_TOKEN', 'QSTASH_URL',
   'QSTASH_CURRENT_SIGNING_KEY', 'QSTASH_NEXT_SIGNING_KEY',
   'CHECKOUT_URL', 'RECEITAS_DOWNLOAD_SECRET',
   'R2_ACCOUNT_ID', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY',
@@ -187,4 +187,18 @@ test('nenhum webhook de pagamento espera diretamente a Evolution na trilha de re
   const fonte = readFileSync(new URL('../api/_lib/pedido.js', import.meta.url), 'utf8');
   assert.match(fonte, /enfileirarWhatsApp\(orderId\)/);
   assert.doesNotMatch(fonte, /await enviarWhatsAppReceitas\(/);
+});
+
+
+test('publicação da fila usa a mesma região das credenciais', () => {
+  const old = salvar();
+  const destino = 'https://checkout.exemplo.com/api/processar-entrega/pedido';
+  try {
+    delete process.env.QSTASH_URL;
+    assert.equal(publicacaoQStash(destino), 'https://qstash.upstash.io/v2/publish/' + destino);
+    process.env.QSTASH_URL = 'https://qstash-us-east-1.upstash.io/';
+    assert.equal(publicacaoQStash(destino), 'https://qstash-us-east-1.upstash.io/v2/publish/' + destino);
+    process.env.QSTASH_URL = 'https://exemplo.com';
+    assert.throws(() => publicacaoQStash(destino), /URL regional/);
+  } finally { restaurar(old); }
 });
