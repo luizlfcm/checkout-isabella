@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 import { cmd } from './redis.js';
+import { enfileirarAvisoReceitas, publicacaoQStash } from './fila-whatsapp.js';
+import { chaveRegistro, registrarStatus, statusDetalhado } from './pedido.js';
+import { mpFetch } from './mp.js';
 
 export const PRECO_HOMOLOGACAO = 1;
 const PRODUTO = 'receitas_essencial';
@@ -42,4 +45,29 @@ export async function consultarHomologacao() {
     emailsRecuperacao: JSON.parse(emailsRecuperacao || '[]'),
     lembreteWhatsapp: lembreteWhatsapp === '1',
     entrega: { email: aprovadoEmail === '1', whatsapp: aprovadoWhatsapp === '1' } };
+}
+
+// Reagenda somente o pedido associado ao link autorizado, preservando o Pix e os e-mails.
+export async function recuperarAvisosHomologacao() {
+  const id = await cmd(['GET', CHAVE_PEDIDO]);
+  if (!id) return { ok: false, motivo: 'pedido ainda não criado' };
+  const raw = await cmd(['GET', chaveRegistro(id)]);
+  const reg = raw ? JSON.parse(raw) : null;
+  if (reg?.homologacaoReal !== true || reg?.metodo !== 'pix') return { ok: false, motivo: 'pedido fora da homologação' };
+
+  const r = await mpFetch('/v1/orders/' + encodeURIComponent(id));
+  if (!r.ok || statusDetalhado(r.data) !== 'pendente') return { ok: false, motivo: 'Pix não está pendente' };
+  if (reg.pixPedido?.venceEm && reg.pixPedido.venceEm <= Date.now()) return { ok: false, motivo: 'Pix expirado' };
+
+  const inicio = Date.parse(reg.criadoEm);
+  const espera = Number.isFinite(inicio) ? Math.max(0, (inicio + 1800000 - Date.now()) / 1000) : 1800;
+  const tarefas = [enfileirarAvisoReceitas(id, 'confirmacao')];
+  if (reg.whatsappRecuperacaoAutorizado === true) {
+    tarefas.push(enfileirarAvisoReceitas(id, 'recuperacao', { atrasoSegundos: espera }));
+  }
+  const [confirmacao, lembrete] = await Promise.all(tarefas.map(tarefa =>
+    tarefa.then(() => ({ agendado: true })).catch(erro => ({ agendado: false, motivo: erro.message }))));
+  const dashboard = await registrarStatus(id, reg, 'pendente');
+  return { ok: confirmacao.agendado && (!lembrete || lembrete.agendado), id, confirmacao, lembrete, dashboard,
+    qstash: new URL(publicacaoQStash('diagnostico')).hostname };
 }

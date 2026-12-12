@@ -4,7 +4,7 @@ import { ehReceitas, entregaPronta } from './_lib/receitas.js';
 import { limiteParcelas } from './_lib/parcelamento.js';
 import { validarCupomReceitas, precoRecuperado } from './_lib/desconto-recuperacao.js';
 
-import { acessoHomologacao, consultarHomologacao, homologacaoAtiva, PRECO_HOMOLOGACAO } from './_lib/homologacao-real.js';
+import { acessoHomologacao, consultarHomologacao, recuperarAvisosHomologacao, homologacaoAtiva, PRECO_HOMOLOGACAO } from './_lib/homologacao-real.js';
 
 export default async function handler(req, res) {
   const id = String(req.query.p || '');
@@ -13,6 +13,12 @@ export default async function handler(req, res) {
   const cupomAtivo = process.env.RECUPERACAO_RECEITAS === '1' &&
     validarCupomReceitas(String(req.query.cupom || ''), id, String(req.query.email || ''));
   res.setHeader('Cache-Control', 'no-store');
+  if (req.query.diagnostico === 'recuperar-avisos') {
+    if (req.method !== 'POST') return res.status(405).json({ ok: false });
+    if (!acessoHomologacao(req, id)) return res.status(401).json({ ok: false });
+    const resultado = await recuperarAvisosHomologacao();
+    return res.status(resultado.ok ? 200 : 503).json(resultado);
+  }
   if (req.query.diagnostico === 'homologacao') {
     if (!acessoHomologacao(req, id)) return res.status(401).json({ ok: false });
     return res.status(200).json(await consultarHomologacao());

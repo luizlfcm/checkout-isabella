@@ -9,6 +9,14 @@ const CHAVE_FILA = (id) => 'chk_wa_fila:' + id;
 const CHAVE_CONCLUIDO = (id) => 'chk_wa:' + id;
 const PRAZO_FILA = String(60 * 60 * 2);
 
+export function publicacaoQStash(destino) {
+  const base = String(process.env.QSTASH_URL || 'https://qstash.upstash.io').trim().replace(/\/+$/, '');
+  if (!/^https:\/\/qstash(?:-(?:us-east-1|eu-central-1))?\.upstash\.io$/.test(base)) {
+    throw new Error('URL regional do QStash inválida');
+  }
+  return base + '/v2/publish/' + destino;
+}
+
 export function destinoWhatsApp(id) {
   const base = String(process.env.CHECKOUT_URL || '').replace(/\/$/, '');
   if (!base.startsWith('https://') || !ID_RE.test(String(id))) throw new Error('Destino da fila inválido');
@@ -24,18 +32,18 @@ export function destinoConfirmacaoPix(id) {
   return destinoWhatsApp(id) + '/confirmacao';
 }
 
-export async function enfileirarAvisoReceitas(id, tipo) {
+export async function enfileirarAvisoReceitas(id, tipo, { atrasoSegundos = 1800 } = {}) {
   const recuperacao = tipo === 'recuperacao';
   const destino = recuperacao ? destinoRecuperacaoWhatsApp(id) : destinoConfirmacaoPix(id);
   const token = String(process.env.QSTASH_TOKEN || '').trim();
   if (!token) throw new Error('QStash ausente');
-  const r = await fetch('https://qstash.upstash.io/v2/publish/' + destino, {
+  const r = await fetch(publicacaoQStash(destino), {
     method: 'POST',
     headers: {
       Authorization: 'Bearer ' + token,
       'Content-Type': 'text/plain',
       'Upstash-Method': 'POST',
-      ...(recuperacao ? { 'Upstash-Delay': '1800s' } : {}),
+      ...(recuperacao ? { 'Upstash-Delay': `${Math.max(0, Math.ceil(atrasoSegundos))}s` } : {}),
       'Upstash-Retries': '4',
       'Upstash-Deduplication-Id': 'pulso-' + tipo + '-' + id,
     },
@@ -101,7 +109,7 @@ export async function enfileirarWhatsApp(id) {
   if (reserva !== 'OK') return { enfileirado: true, existente: true };
 
   try {
-    const resposta = await fetch('https://qstash.upstash.io/v2/publish/' + destino, {
+    const resposta = await fetch(publicacaoQStash(destino), {
       method: 'POST',
       headers: {
         Authorization: 'Bearer ' + token,
