@@ -26,7 +26,7 @@ async function enviar(corpo, timeoutMs = 8000) {
 
 export function notificarDashboard(evento, orderId, reg, itens, extra = {}) {
   return enviar({
-    evento, pedido: orderId, itens, email: reg.email, nome: reg.nome || '', metodo: reg.metodo || 'pix',
+    evento, pedido: orderId, produto: reg.produto, itens, email: reg.email, nome: reg.nome || '', metodo: reg.metodo || 'pix',
     data: new Date().toISOString(), recuperada: !!extra.recuperada, atrib: reg.atrib || {},
     tipoApp: extra.tipoApp || '', recompra: !!extra.recompra, atribCliente: extra.atribCliente || {},
   });
