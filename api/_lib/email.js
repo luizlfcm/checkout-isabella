@@ -280,8 +280,9 @@ export function prepararRecuperacaoReceitas(reg, tipo, { cupom = '', expiraEm = 
     utm_campaign: tipo,
   });
   if (tipo === 'rec24h' && cupom) busca.set('cupom', cupom);
-  const link = tipo === 'rec30' && reg.metodo === 'pix' && reg.pixPedido?.link
-    ? reg.pixPedido.link
+  const temPix = reg.metodo === 'pix' && (reg.pixPedido?.retomada || reg.pixPedido?.link);
+  const link = tipo === 'rec30' && temPix
+    ? resumoPedidoPix(reg, '').link
     : BASE + '/receitas/' + (plano === 'Premium' ? 'premium' : 'essencial') + '?' + busca.toString();
   const saudacao = 'Olá' + (nome ? ', ' + nome : '') + '!';
   const aviso = 'Se você já pagou, desconsidere esta mensagem.';
@@ -295,7 +296,7 @@ export function prepararRecuperacaoReceitas(reg, tipo, { cupom = '', expiraEm = 
       : 'Você gerou o Pix, mas o pagamento ainda não foi confirmado. Se teve algum imprevisto, pode voltar ao checkout para concluir seu pedido.';
     curto = 'Seu pedido ainda está pendente. Se quiser concluir, acesse o link.';
     acao = 'RETOMAR MEU PEDIDO';
-    if (reg.metodo === 'pix' && reg.pixPedido?.link) {
+    if (temPix) {
       const prazo = resumoPedidoPix(reg, '').prazo;
       corpo = 'Seu Pix ainda está em aberto. Use o botão para consultar o código do seu pedido. ' + prazo;
       curto = corpo;

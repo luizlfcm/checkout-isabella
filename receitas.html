@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="/consentimento.css">
   <script src="https://sdk.mercadopago.com/js/v2" defer></script>
   <script src="/consentimento.js" defer></script>
-  <script src="/receitas.js" defer></script>
+  <script src="/receitas.js?v=pix-retomar" defer></script>
 </head>
 <body>
   <header class="secure-bar">
@@ -136,6 +136,7 @@
 
       <section id="pix-screen" class="result-card" hidden>
         <span class="result-icon">◇</span><span class="eyebrow">ÚLTIMA ETAPA</span>
+        <p id="pix-referencia" hidden></p>
         <h2>Agora é só pagar o Pix</h2><p>Use o aplicativo do seu banco para concluir o pagamento.</p>
         <div class="pix-sum">Valor do pedido <strong id="pix-amount">R$ 19,99</strong></div>
         <div class="payee-alert" role="note"><span class="payee-tag">⚠️ CONFIRA O RECEBEDOR DO PIX</span><strong>O nome exibido no seu banco será:</strong><span class="payee-name">53.168.292 LUIZ FELIPE CORREA MIRANDA</span><span>CNPJ: <b>53.168.292/0001-32</b> · Responsável financeiro pela <b>Pulso Saúde em Movimento</b>. Essa identificação é esperada para o seu pedido das 150 Receitas Fitness.</span></div>

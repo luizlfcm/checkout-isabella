@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { cmd } from './redis.js';
 
 const DUAS_HORAS = 2 * 60 * 60 * 1000;
@@ -21,8 +22,24 @@ export function dadosPixPedido(order) {
   return { link, venceEm: Number.isFinite(vencimento) ? vencimento : 0 };
 }
 
+export const chaveRetomadaPix = (token) => 'chk_pix_retomar:' + token;
+export const TOKEN_RETOMADA_PIX = /^[A-Za-z0-9_-]{24}$/;
+
+async function guardarRetomadaPix(id, venceEm) {
+  const segredo = process.env.RECEITAS_DOWNLOAD_SECRET;
+  if (!segredo || !id || venceEm <= Date.now()) return '';
+  const token = createHmac('sha256', segredo).update('retomada-pix:' + id).digest('base64url').slice(0, 24);
+  const ttl = Math.max(1, Math.ceil((venceEm - Date.now()) / 1000)) + 86400;
+  await cmd(['SET', chaveRetomadaPix(token), id, 'EX', String(ttl)]);
+  return token;
+}
+
 export async function registrarDadosPixPedido(order, chavePedido) {
   const dados = dadosPixPedido(order);
+  dados.retomada = await guardarRetomadaPix(order.id, dados.venceEm).catch(() => {
+    console.warn('Pix: link de retomada indisponível');
+    return '';
+  });
   const anterior = await cmd(['GET', chavePedido]);
   if (anterior) {
     return { ...dados, referencia: JSON.parse(anterior).pixPedido?.referencia };
@@ -48,8 +65,8 @@ export function resumoPedidoPix(reg, id) {
     nome: String(reg.nome || '').trim().split(/\s+/)[0],
     itens: itens.length ? itens : ['150 Almoços Fitness — ' + (plano === 'premium' ? 'Premium' : 'Essencial')],
     total: Number(reg.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
-    link: pix.link || base + '/receitas/' + plano,
-    acao: pix.link ? 'Ver Pix e concluir pagamento' : 'Voltar ao checkout',
+    link: pix.retomada ? `${base}/receitas/${plano}#pedido=${pix.retomada}` : pix.link || base + '/receitas/' + plano,
+    acao: pix.retomada || pix.link ? 'Ver Pix e concluir pagamento' : 'Voltar ao checkout',
     prazo: pix.venceEm ? 'Pix válido até ' + BRASILIA.format(pix.venceEm) + ' (horário de Brasília).' : 'O Pix é válido por 2 horas após a emissão.',
   };
 }
