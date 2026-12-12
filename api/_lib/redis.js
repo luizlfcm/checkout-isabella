@@ -4,7 +4,7 @@ const TOKEN = () => process.env.KV_REST_API_TOKEN;
 
 function comandoPulso([operacao, chave, ...opcoes]) {
   if (operacao === 'PING') return ['PING'];
-  if (!['GET', 'SET', 'DEL'].includes(operacao) || typeof chave !== 'string' || !chave) {
+  if (!['GET', 'SET', 'DEL', 'INCR'].includes(operacao) || typeof chave !== 'string' || !chave) {
     throw new Error('Comando Redis não suportado pela Pulso');
   }
 
