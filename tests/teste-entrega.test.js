@@ -155,7 +155,7 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.match(emailBody.text, /TESTE TÉCNICO/);
     assert.doesNotMatch(emailBody.text, /pagamento.*confirmado/i);
     assert.match(emailBody.html, /Como aproveitar seus materiais/);
-    assert.match(emailBody.html, /ABRIR E BAIXAR PDF/);
+    assert.match(emailBody.html, /BAIXAR PDF/);
     assert.match(emailBody.html, /150 Almoços Fitness/);
     assert.match(emailBody.text, /PDFs disponíveis/);
     assert.match(emailBody.html, /cid:pulso-logo/);
@@ -165,7 +165,7 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.equal(emailBody.attachments[0].filename, 'pulso-logo.png');
     assert.match(emailBody.attachments[0].content, /^iVBORw0KGgo/);
     assert.equal(emailBody.attachments[0].content.length > 10000, true);
-    assert.equal((emailBody.html.match(/ABRIR E BAIXAR PDF/g) || []).length, 3);
+    assert.equal((emailBody.html.match(/BAIXAR PDF/g) || []).length, 3);
 
     // Simula a expiração da trava de uma hora e valida a entrega integral do
     // Premium com os três bumps, sem cobrar nem misturar materiais de clientes.
@@ -191,7 +191,7 @@ test('teste sem cobrança bloqueia usuários anônimos, valida conexões e envia
     assert.equal(emailsPremium.length, 2);
     const corpoPremium = JSON.parse(emailsPremium[1].opt.body);
     assert.match(corpoPremium.subject, /Premium/);
-    assert.equal((corpoPremium.html.match(/ABRIR E BAIXAR PDF/g) || []).length, 12);
+    assert.equal((corpoPremium.html.match(/BAIXAR PDF/g) || []).length, 12);
     assert.match(corpoPremium.html, /Fibermaxxing/);
     assert.match(corpoPremium.html, /Pulso Saúde em Movimento/);
     assert.match(corpoPremium.html, /Equipe Pulso · Isabella Bianchi e Luiz Miranda/);

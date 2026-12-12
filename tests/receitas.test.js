@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PRODUTOS, calcular } from '../api/_lib/produtos.js';
-import { ARQUIVOS, arquivosDaCompra, entregaPronta, chaveObjetoR2, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas, urlDocumentoWhatsApp, enviarWhatsAppReceitas } from '../api/_lib/receitas.js';
+import { ARQUIVOS, arquivosDaCompra, entregaPronta, chaveObjetoR2, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas, enviarWhatsAppReceitas } from '../api/_lib/receitas.js';
 import pagar from '../api/pagar.js';
 import { limiteParcelas } from '../api/_lib/parcelamento.js';
 import { gerarCupomReceitas, validarCupomReceitas, aplicarCupomReceitas, precoRecuperado } from '../api/_lib/desconto-recuperacao.js';
@@ -442,19 +442,12 @@ test('WhatsApp anuncia anexos reais e links de e-mail, com URL autenticada termi
     assert.match(homologacao, /Luiz Miranda/);
     assert.doesNotMatch(homologacao, /Pagamento confirmado/);
     assert.doesNotMatch(premium, /\/api\/baixar-receitas\?t=/);
-    const url = new URL(urlDocumentoWhatsApp(pedido, 'receitas150'));
-    assert.equal(url.hostname, 'pagamento.exemplo.com.br');
-    assert.match(url.pathname, /\/arquivo\/[^/]+\/150-almocos-fitness\.pdf$/);
-    const token = url.pathname.split('/')[2];
-    assert.deepEqual(decodificarToken(token), { id: pedido, slug: 'receitas150' });
-    assert.equal(url.search, '');
-    assert.equal(urlDocumentoWhatsApp(pedido, 'outro'), '');
     assert.equal(mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_essencial' }, ''), '');
   } finally { restore(old); }
 });
 
 test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link de contingência', async () => {
-  const envKeys = ['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL', 'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', ...Object.values(ARQUIVOS).map((x) => x.env)];
+  const envKeys = ['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL', 'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'R2_ACCOUNT_ID', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', ...Object.values(ARQUIVOS).map((x) => x.env)];
   const oldEnv = keep(envKeys);
   const oldFetch = globalThis.fetch;
   const redis = new Map();
@@ -468,6 +461,7 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
       CHECKOUT_URL: 'https://pagamento.exemplo.com.br',
       EVOLUTION_API_URL: 'https://evolution.exemplo.com.br',
       EVOLUTION_API_KEY: 'chave-de-teste', EVOLUTION_INSTANCE: 'pulso',
+      R2_ACCOUNT_ID: 'a'.repeat(32), R2_BUCKET: 'fixture', R2_ACCESS_KEY_ID: 'fixture', R2_SECRET_ACCESS_KEY: 'fixture',
       KV_REST_API_URL: 'https://redis.exemplo.com.br', KV_REST_API_TOKEN: 'redis-de-teste',
     });
     for (const [slug, obj] of Object.entries(ARQUIVOS)) process.env[obj.env] = `${slug}.pdf`;
@@ -492,7 +486,7 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
     assert.equal(primeira.enviado, false);
     assert.equal(chamadas.filter((x) => x.rota === 'media').length, 12);
     assert.deepEqual(pausas, Array(11).fill(7000)); // Apenas entre os 12 anexos tentados.
-    assert.ok(chamadas.filter((x) => x.rota === 'media').every((x) => x.mediatype === 'document' && x.mimetype === 'application/pdf' && x.media.endsWith('.pdf')));
+    assert.ok(chamadas.filter((x) => x.rota === 'media').every((x) => x.mediatype === 'document' && x.mimetype === 'application/pdf' && new URL(x.media).pathname.endsWith('.pdf') && new URL(x.media).hostname.endsWith('.r2.cloudflarestorage.com') && new URL(x.media).searchParams.has('X-Amz-Signature')));
     assert.ok(chamadas.some((x) => x.rota === 'text' && x.text.includes('não puderam ser anexados')));
     const segunda = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
     assert.equal(segunda.enviado, true);
@@ -570,6 +564,10 @@ test('R2 assina URL apenas temporária e para arquivo previsto no catálogo', ()
     assert.equal(url.searchParams.get('X-Amz-Expires'), '600');
     assert.equal(url.searchParams.get('X-Amz-Date'), '20261129T200000Z');
     assert.match(url.searchParams.get('X-Amz-Signature'), /^[a-f\d]{64}$/);
+    const download = new URL(assinarUrlR2('receitas150', new Date('2026-11-29T20:00:00Z'), { download: true }));
+    assert.match(download.searchParams.get('response-content-disposition'), /^attachment; filename="/);
+    assert.equal(download.searchParams.get('response-content-type'), 'application/pdf');
+    assert.notEqual(download.searchParams.get('X-Amz-Signature'), url.searchParams.get('X-Amz-Signature'));
     assert.throws(() => assinarUrlR2('outro'), /Arquivo desconhecido/);
   } finally { restore(old); }
 });
