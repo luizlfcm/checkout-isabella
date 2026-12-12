@@ -2,14 +2,14 @@
 import { randomUUID } from 'crypto';
 import { calcular } from './_lib/produtos.js';
 import { mpFetch, cpfValido, mensagemRecusa } from './_lib/mp.js';
-import { salvarRegistro, processarPedido, statusSimples, statusDetalhado, registrarStatus } from './_lib/pedido.js';
+import { chaveRegistro, salvarRegistro, processarPedido, statusSimples, statusDetalhado, registrarStatus } from './_lib/pedido.js';
 import { agendarRecuperacao } from './_lib/recuperacao.js';
 import { ehReceitas, entregaPronta } from './_lib/receitas.js';
 import { limiteParcelas } from './_lib/parcelamento.js';
 import { validarCupomReceitas, aplicarCupomReceitas, chaveCompradorReceitas } from './_lib/desconto-recuperacao.js';
 import { cmd } from './_lib/redis.js';
 import { enfileirarAvisoReceitas } from './_lib/fila-whatsapp.js';
-import { AUTORIZACAO_WHATSAPP_PEDIDO, dadosPixPedido } from './_lib/pedido-pix.js';
+import { AUTORIZACAO_WHATSAPP_PEDIDO, registrarDadosPixPedido } from './_lib/pedido-pix.js';
 
 import { homologacaoAtiva, PRECO_HOMOLOGACAO, reservarHomologacao, salvarPedidoHomologacao, TENTATIVA_HOMOLOGACAO } from './_lib/homologacao-real.js';
 
@@ -137,7 +137,7 @@ export default async function handler(req, res) {
     metaConsentimento: ehReceitas(b.produto) && adsAllowed,
     ...(homologacao ? { homologacaoReal: true } : {}),
     produto: String(b.produto), avulso: calc.avulso ? calc.avulso.id : '', email, nome, flags: calc.flags, bumps: calc.bumps, itens: calc.itens, valor: calc.valor, metodo, parcelas, desconto: calc.descontoRecuperacao ? 'recuperacao15' : calc.saida ? 'saida10' : '',
-    ...(ehReceitas(b.produto) && metodo === 'pix' ? { pixPedido: dadosPixPedido(data) } : {}),
+    ...(ehReceitas(b.produto) && metodo === 'pix' ? { pixPedido: await registrarDadosPixPedido(data, chaveRegistro(data.id)) } : {}),
     fbp: adsAllowed ? (b.fbp || '') : '', fbc: fbcFinal, ip: fwd, ua: String(req.headers['user-agent'] || '').slice(0, 250),
     // Nunca encaminhar ao Pixel/CAPI o cupom assinado ou o e-mail incluído no link de recuperação.
     url: (() => {
