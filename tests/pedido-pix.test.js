@@ -5,6 +5,7 @@ import { prepararRecuperacaoReceitas } from '../api/_lib/email.js';
 import { enfileirarAvisoReceitas } from '../api/_lib/fila-whatsapp.js';
 import { executarConfirmacaoPix, executarLembreteWhatsAppReceitas } from '../api/processar-entrega.js';
 import pagar from '../api/pagar.js';
+import statusPedido from '../api/status.js';
 
 const TICKET = 'https://www.mercadopago.com.br/payments/123/ticket';
 
@@ -93,7 +94,8 @@ test('confirmação e lembrete têm travas próprias e respeitam autorização e
       });
     }
     if (url.startsWith('https://api.mercadopago.com/v1/orders/')) {
-      return resposta({ status: aprovados.has(url.split('/').pop()) ? 'processed' : 'action_required' });
+      return resposta({ status: aprovados.has(url.split('/').pop()) ? 'processed' : 'action_required',
+        transactions: { payments: [{ payment_method: { qr_code: 'pix-test' } }] } });
     }
     if (url === 'https://api.resend.com/emails') {
       emails.set(options.headers['Idempotency-Key'], JSON.parse(options.body));
@@ -161,6 +163,25 @@ test('confirmação e lembrete têm travas próprias e respeitam autorização e
   assert.equal(body.pix.copiaECola, 'pix-test');
   assert.equal(gravado.pixPedido.link, TICKET);
   assert.equal(gravado.pixPedido.referencia, 'PULSO-000001');
+  assert.match(gravado.pixPedido.retomada, /^[A-Za-z0-9_-]{24}$/);
+  assert.match(mensagemPedidoPix(gravado, idDoCheckout), /checkout\.example\/receitas\/essencial#pedido=/);
+  assert.match(prepararRecuperacaoReceitas(gravado, 'rec30').link, /#pedido=/);
+  const consultar = (produto, token) => statusPedido({ method: 'GET', query: { produto, retomar: token } },
+    { setHeader() {}, status(code) { http = code; return this; }, json(value) { body = value; } });
+  await consultar('receitas_premium', gravado.pixPedido.retomada);
+  assert.equal(http, 404);
+  await consultar('receitas_essencial', gravado.pixPedido.retomada);
+  assert.equal(http, 200);
+  assert.equal(body.pix.copiaECola, 'pix-test');
+  assert.equal(body.referencia, 'PULSO-000001');
+  assert.equal(body.id, idDoCheckout);
+  assert.equal(body.email, undefined);
+  redis.set('pulso:dev:chk_order:' + idDoCheckout, JSON.stringify({
+    ...gravado, pixPedido: { ...gravado.pixPedido, venceEm: Date.now() - 1000 },
+  }));
+  await consultar('receitas_essencial', gravado.pixPedido.retomada);
+  assert.equal(http, 410);
+  assert.equal(body.status, 'expirado');
   const repetido = await registrarDadosPixPedido({ id: idDoCheckout }, 'chk_order:' + idDoCheckout);
   assert.equal(repetido.referencia, gravado.pixPedido.referencia);
   const seguinte = await registrarDadosPixPedido({ id: 'ORDPULSOPROXIMO' }, 'chk_order:ORDPULSOPROXIMO');
