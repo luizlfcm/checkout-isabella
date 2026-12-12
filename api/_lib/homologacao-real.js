@@ -3,9 +3,9 @@ import { cmd } from './redis.js';
 
 export const PRECO_HOMOLOGACAO = 1;
 const PRODUTO = 'receitas_essencial';
-const HASH = 'ace3d92a8580d03e8ce0cd93f8febe6ade120ef7ffd8aca339c8dc70a95ec111';
-const EXPIRA_EM = Date.parse('2026-12-12T02:52:58.663Z');
-export const TENTATIVA_HOMOLOGACAO = 'a98a6827-9fae-4068-992d-d1de417dbe37';
+const HASH = 'be72c7a20b8b8b3152abdedc9e951c1f90b44ccdedbc452048ae92dcbc437e83';
+const EXPIRA_EM = Date.parse('2026-12-12T04:04:04.152Z');
+export const TENTATIVA_HOMOLOGACAO = '4ebaefcc-4c0f-41e3-bcac-6d2c47dbffce';
 const CHAVE_TENTATIVA = 'homologacao-real:' + TENTATIVA_HOMOLOGACAO;
 const CHAVE_PEDIDO = CHAVE_TENTATIVA + ':pedido';
 
@@ -33,9 +33,13 @@ export function salvarPedidoHomologacao(id) {
 export async function consultarHomologacao() {
   const id = await cmd(['GET', CHAVE_PEDIDO]);
   if (!id) return { criado: false };
-  const [status, dashboard] = await Promise.all([
-    cmd(['GET', 'chk_st:' + id]),
-    cmd(['GET', 'chk_dash:' + id]),
-  ]);
-  return { criado: true, id, status, dashboard: dashboard === '1' };
+  const chaves = ['chk_st:', 'chk_dash:', 'chk_hom_recebido_email:', 'chk_hom_recebido_wa:',
+    'chk_hom_emails:', 'chk_hom_lembrete_wa:', 'chk_mail:', 'chk_wa:'];
+  const [status, dashboard, recebidoEmail, recebidoWhatsapp, emailsRecuperacao, lembreteWhatsapp,
+    aprovadoEmail, aprovadoWhatsapp] = await Promise.all(chaves.map(chave => cmd(['GET', chave + id])));
+  return { criado: true, id, status, dashboard: dashboard === '1',
+    pedidoRecebido: { email: recebidoEmail === '1', whatsapp: recebidoWhatsapp === '1' },
+    emailsRecuperacao: JSON.parse(emailsRecuperacao || '[]'),
+    lembreteWhatsapp: lembreteWhatsapp === '1',
+    entrega: { email: aprovadoEmail === '1', whatsapp: aprovadoWhatsapp === '1' } };
 }
