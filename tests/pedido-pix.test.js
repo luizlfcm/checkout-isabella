@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dadosPixPedido, mensagemPedidoPix } from '../api/_lib/pedido-pix.js';
+import { dadosPixPedido, mensagemPedidoPix, registrarDadosPixPedido } from '../api/_lib/pedido-pix.js';
 import { prepararRecuperacaoReceitas } from '../api/_lib/email.js';
 import { enfileirarAvisoReceitas } from '../api/_lib/fila-whatsapp.js';
 import { executarConfirmacaoPix, executarLembreteWhatsAppReceitas } from '../api/processar-entrega.js';
@@ -11,7 +11,7 @@ const TICKET = 'https://www.mercadopago.com.br/payments/123/ticket';
 test('mensagens usam o Pix original e o vencimento em Brasília', () => {
   const id = 'ORDPULSOPIXTESTE123456';
   const order = {
-    created_date: '2026-12-11T20:00:00Z',
+    id, created_date: '2026-12-11T20:00:00Z',
     transactions: { payments: [{
       date_of_expiration: '2026-12-11T21:57:00Z',
       payment_method: { ticket_url: TICKET },
@@ -20,9 +20,16 @@ test('mensagens usam o Pix original e o vencimento em Brasília', () => {
   const reg = {
     produto: 'receitas_premium', metodo: 'pix', valor: '37.80',
     nome: 'Ana', email: 'ana@example.com', itens: [{ nome: 'Plano Premium' }, { nome: 'Air Fryer' }],
-    pixPedido: dadosPixPedido(order),
+    pixPedido: { ...dadosPixPedido(order), referencia: 'PULSO-000147' },
   };
   const mensagem = mensagemPedidoPix(reg, id, true);
+  const confirmacao = mensagemPedidoPix(reg, id);
+  assert.equal(reg.pixPedido.referencia, 'PULSO-000147');
+  assert.ok(mensagem.includes(reg.pixPedido.referencia));
+  assert.ok(confirmacao.includes(reg.pixPedido.referencia));
+  assert.match(confirmacao, /Recebemos seu pedido\. Falta só confirmar o pagamento/);
+  assert.doesNotMatch(confirmacao, /pedido do guia/);
+  assert.match(mensagemPedidoPix({ ...reg, pixPedido: { link: TICKET } }, id, true), /PULSO-ESTE123456/);
   assert.match(mensagem, /Pix válido até 11\/12\/2026,? 18:57/);
   assert.match(mensagem, /Plano Premium[\s\S]+Air Fryer[\s\S]+37,80/);
   assert.ok(mensagem.includes(TICKET));
@@ -65,6 +72,11 @@ test('confirmação e lembrete têm travas próprias e respeitam autorização e
     if (url === 'https://redis.example') {
       const [op, key, value, ...flags] = JSON.parse(options.body);
       if (op === 'GET') return resposta({ result: redis.get(key) ?? null });
+      if (op === 'INCR') {
+        const next = (redis.get(key) ?? 0) + 1;
+        redis.set(key, next);
+        return resposta({ result: next });
+      }
       if (op === 'SET') {
         if (flags.includes('NX') && redis.has(key)) return resposta({ result: null });
         redis.set(key, value);
@@ -148,6 +160,11 @@ test('confirmação e lembrete têm travas próprias e respeitam autorização e
   assert.equal(http, 200);
   assert.equal(body.pix.copiaECola, 'pix-test');
   assert.equal(gravado.pixPedido.link, TICKET);
+  assert.equal(gravado.pixPedido.referencia, 'PULSO-000001');
+  const repetido = await registrarDadosPixPedido({ id: idDoCheckout }, 'chk_order:' + idDoCheckout);
+  assert.equal(repetido.referencia, gravado.pixPedido.referencia);
+  const seguinte = await registrarDadosPixPedido({ id: 'ORDPULSOPROXIMO' }, 'chk_order:ORDPULSOPROXIMO');
+  assert.equal(seguinte.referencia, 'PULSO-000002');
   assert.equal(gravado.whatsappPedidoAutorizado, true);
   assert.match(fila[2].url, new RegExp('/' + idDoCheckout + '/confirmacao$'));
 });

@@ -1,3 +1,5 @@
+import { cmd } from './redis.js';
+
 const DUAS_HORAS = 2 * 60 * 60 * 1000;
 const BRASILIA = new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short',
@@ -19,13 +21,30 @@ export function dadosPixPedido(order) {
   return { link, venceEm: Number.isFinite(vencimento) ? vencimento : 0 };
 }
 
+export async function registrarDadosPixPedido(order, chavePedido) {
+  const dados = dadosPixPedido(order);
+  const anterior = await cmd(['GET', chavePedido]);
+  if (anterior) {
+    return { ...dados, referencia: JSON.parse(anterior).pixPedido?.referencia };
+  }
+
+  // O mesmo Pix conserva a referência se a requisição for repetida.
+  const chave = 'chk_pix_referencia:' + order.id;
+  const existente = await cmd(['GET', chave]);
+  if (existente) return { ...dados, referencia: existente };
+  const numero = await cmd(['INCR', 'chk_pix_sequencia']);
+  const referencia = 'PULSO-' + String(numero).padStart(6, '0');
+  const reservado = await cmd(['SET', chave, referencia, 'NX', 'EX', '2592000']);
+  return { ...dados, referencia: reservado ? referencia : await cmd(['GET', chave]) };
+}
+
 export function resumoPedidoPix(reg, id) {
   const plano = reg.produto === 'receitas_premium' ? 'premium' : 'essencial';
   const base = String(process.env.CHECKOUT_URL || 'https://pagamento.isabellabianchi.com.br').replace(/\/$/, '');
   const itens = (reg.itens || []).map(item => item.nome).filter(Boolean);
   const pix = reg.pixPedido || {};
   return {
-    referencia: 'PULSO-' + String(id).slice(-10).toUpperCase(),
+    referencia: pix.referencia || 'PULSO-' + String(id).slice(-10).toUpperCase(),
     nome: String(reg.nome || '').trim().split(/\s+/)[0],
     itens: itens.length ? itens : ['150 Almoços Fitness — ' + (plano === 'premium' ? 'Premium' : 'Essencial')],
     total: Number(reg.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
@@ -42,7 +61,7 @@ export function mensagemPedidoPix(reg, id, lembrete = false) {
     lembrete ? '🟡 *Seu Pix está aguardando pagamento*' : '✅ *Pedido recebido!*',
     'Olá' + (pedido.nome ? ', ' + pedido.nome : '') + '! ' + (lembrete
       ? 'Seu Pix ainda está em aberto e tem prazo para expirar.'
-      : 'Recebemos seu pedido do guia da Pulso. Falta só confirmar o pagamento para liberar seus materiais.'),
+      : 'Recebemos seu pedido. Falta só confirmar o pagamento para liberar seus materiais.'),
     '────────────',
     '*Pedido:* ' + pedido.referencia + '\n' + pedido.itens.map(item => '✓ ' + item).join('\n') + '\n*Total:* ' + pedido.total,
     '*💳 ' + pedido.acao + '*\n' + pedido.link,

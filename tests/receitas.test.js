@@ -26,7 +26,7 @@ test('pré-tráfego: consentimento para o pedido e um único lembrete após 30 m
   assert.match(html, /Sem spam ou mensagens promocionais/);
   assert.match(html, /id="rec-wa-optin"/);
   assert.doesNotMatch(html, /id="rec-wa-optin"[^>]*checked/);
-  assert.match(fila, /'Upstash-Delay': '1800s'/);
+  assert.match(fila, /atrasoSegundos = 1800/);
   assert.match(script, /30 \* MIN/);
   assert.match(script, /6 \* 60 \* MIN/);
   assert.match(script, /24 \* 60 \* MIN/);

@@ -119,7 +119,7 @@ export async function enviarConfirmacaoPix(reg, id) {
   const saudacao = 'Olá' + (pedido.nome ? ', ' + pedido.nome : '') + '!';
   const status = 'Aguardando pagamento';
   const entrega = 'Após a confirmação, seus PDFs serão enviados por e-mail e WhatsApp.';
-  const miolo = `<p>${esc(saudacao)} Recebemos seu pedido do guia da Pulso.</p>
+  const miolo = `<p>${esc(saudacao)} Recebemos seu pedido. Falta só confirmar o pagamento para liberar seus materiais.</p>
 <p><strong>Pedido ${esc(pedido.referencia)}</strong><br>${esc(status)}</p>
 <ul>${pedido.itens.map(item => '<li>' + esc(item) + '</li>').join('')}</ul>
 <p><strong>Total: ${esc(pedido.total)}</strong></p>
@@ -127,7 +127,7 @@ ${botao(pedido.link, pedido.acao)}
 <p>${esc(pedido.prazo)}</p>
 <p><strong>Recebedor do Pix:</strong> ${esc(RECEBEDOR_PULSO)}. Processado pelo Mercado Pago.</p>
 <p>${esc(entrega)}</p>`;
-  const texto = [saudacao, 'Pedido ' + pedido.referencia + ' · ' + status, ...pedido.itens,
+  const texto = [saudacao, 'Recebemos seu pedido. Falta só confirmar o pagamento para liberar seus materiais.', 'Pedido ' + pedido.referencia + ' · ' + status, ...pedido.itens,
     'Total: ' + pedido.total, pedido.acao + ': ' + pedido.link, pedido.prazo, 'Recebedor: ' + RECEBEDOR_PULSO, entrega].join('\n');
   return resend(reg.email, 'Pedido recebido · ' + pedido.referencia, molduraReceitas('Pedido recebido!', miolo, { confirmacao: true }),
     texto, '', 'suporte@isabellabianchi.com.br', anexosMarcaPulso(), 'pulso-confirmacao-pix-' + id);
