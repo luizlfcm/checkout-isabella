@@ -6,6 +6,7 @@ import { PRODUTOS } from './produtos.js';
 import { tokenDownload, PDFS_POR_ACESSO } from './entrega.js';
 import { ehReceitas, arquivosDaCompra, linkArquivo } from './receitas.js';
 import { gerarCupomReceitas, precoRecuperado } from './desconto-recuperacao.js';
+import { RECEBEDOR_PULSO, resumoPedidoPix } from './pedido-pix.js';
 
 const BASE = (process.env.CHECKOUT_URL || 'https://pagamento.isabellabianchi.com.br').replace(/\/$/, '');
 const APP = () => (process.env.APP_URL || 'https://programafirme.isabellabianchi.com.br').replace(/\/$/, '');
@@ -35,7 +36,7 @@ Reembolso em até ${GARANTIA()} dias · Pagamento e demais assuntos: <a href="ma
 
 const botao = (href, rotulo) => `<p style="margin:24px 0 4px;text-align:center"><a href="${esc(href)}" style="display:inline-block;background:${COR};color:#fff;text-decoration:none;font-weight:700;padding:14px 26px;border-radius:14px;font-size:16px">${esc(rotulo)}</a></p>`;
 
-async function resend(to, subject, html, text, agendarEm = '', replyTo = CONTATO(), attachments = []) {
+async function resend(to, subject, html, text, agendarEm = '', replyTo = CONTATO(), attachments = [], idempotencia = '') {
   const key = process.env.RESEND_API_KEY;
   if (!key) return { enviado: false, motivo: 'resend não configurado' };
   const de = process.env.EMAIL_FROM || process.env.EMAIL_REMETENTE || 'Isabella Bianchi <noreply@send.isabellabianchi.com.br>';
@@ -43,7 +44,9 @@ async function resend(to, subject, html, text, agendarEm = '', replyTo = CONTATO
   if (attachments.length) body.attachments = attachments;
   if (agendarEm) body.scheduled_at = agendarEm; // ISO 8601; o Resend aceita até 30 dias à frente
   const r = await fetch('https://api.resend.com/emails', {
-    method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(idempotencia ? { 'Idempotency-Key': idempotencia } : {}) },
+    body: JSON.stringify(body),
   });
   if (!r.ok) { console.error('resend falhou', r.status, await r.text().catch(() => '')); return { enviado: false, motivo: `HTTP ${r.status}` }; }
   const j = await r.json().catch(() => ({}));
@@ -58,7 +61,10 @@ function nomesComprados(reg) {
 
 const anexosMarcaPulso = () => [{ filename: 'pulso-logo.png', content: LOGO_PULSO_BASE64, content_id: 'pulso-logo' }];
 
-function molduraReceitas(titulo,miolo,{teste=false,reembolso=false,recuperacao=false}={}) {
+function molduraReceitas(titulo,miolo,{teste=false,reembolso=false,recuperacao=false,confirmacao=false}={}) {
+  const info = confirmacao ? 'Recebemos seu pedido. Confira os dados e o prazo do Pix.' :
+    recuperacao ? 'Seu pedido ainda pode ser concluído. Confira as condições e o link do checkout.' :
+    teste ? 'TESTE DE ENTREGA · Nenhuma compra ou cobrança realizada.' : 'Seu acesso aos materiais Pulso está disponível. Confira os PDFs do seu pedido.';
   return `<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -75,20 +81,20 @@ function molduraReceitas(titulo,miolo,{teste=false,reembolso=false,recuperacao=f
 </style>
 </head>
 <body style="margin:0;padding:0;background-color:#F4F1E9;color:#071C36;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%;">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">${recuperacao?'Seu pedido ainda pode ser concluído. Confira as condições e o link do checkout.':teste?'TESTE DE ENTREGA · Nenhuma compra ou cobrança realizada.':'Seu acesso aos materiais Pulso está disponível. Confira os PDFs do seu pedido.'}</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">${info}</div>
 <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color:#F4F1E9">
 <tr><td align="center" style="padding:28px 12px 32px">
 <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;border-collapse:separate">
 <tr><td style="background-color:#071C36;border-radius:20px 20px 0 0;padding:24px 32px 19px" class="mobile-pad">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td align="left" valign="middle"><img src="cid:pulso-logo" width="147" height="55" alt="Pulso Saúde em Movimento" style="display:block;width:147px;height:auto;max-width:100%;border:0;color:#FFF8EC;font-size:18px;font-weight:bold"></td>
-<td align="right" valign="middle" style="font-size:10px;letter-spacing:1.5px;font-weight:bold;line-height:1.7;color:#E4C77F;text-transform:uppercase">${recuperacao?'SEU PEDIDO<br>PULSO':reembolso?'INFORMAÇÕES DO<br>SEU PEDIDO':'SEUS MATERIAIS<br>ESTÃO AQUI'}</td>
+<td align="right" valign="middle" style="font-size:10px;letter-spacing:1.5px;font-weight:bold;line-height:1.7;color:#E4C77F;text-transform:uppercase">${confirmacao||recuperacao?'SEU PEDIDO<br>PULSO':reembolso?'INFORMAÇÕES DO<br>SEU PEDIDO':'SEUS MATERIAIS<br>ESTÃO AQUI'}</td>
 </tr></table></td></tr>
 <tr><td style="background-color:#D6A542;height:4px;font-size:1px;line-height:4px">&nbsp;</td></tr>
 <tr><td class="mobile-pad" style="background-color:#071C36;padding:34px 36px 36px">
-<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="font-size:11px;line-height:1.4;color:#F0D28A;font-weight:bold;letter-spacing:2px">${recuperacao?'PULSO · ACOMPANHAMENTO':reembolso?'PULSO · ATENDIMENTO':teste?'HOMOLOGAÇÃO · SEM COBRANÇA':'PULSO · ENTREGA DIGITAL'}</td></tr></table>
+<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="font-size:11px;line-height:1.4;color:#F0D28A;font-weight:bold;letter-spacing:2px">${confirmacao?'PULSO · AGUARDANDO PAGAMENTO':recuperacao?'PULSO · ACOMPANHAMENTO':reembolso?'PULSO · ATENDIMENTO':teste?'HOMOLOGAÇÃO · SEM COBRANÇA':'PULSO · ENTREGA DIGITAL'}</td></tr></table>
 <h1 class="hero-title" style="font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.14;color:#FFF8EC;margin:16px 0 15px;letter-spacing:-0.5px">${esc(titulo)}</h1>
-<p style="font-size:15px;line-height:1.75;color:#E8E8E2;margin:0">${recuperacao?'Praticidade para sua rotina: você pode concluir sua compra quando quiser.':reembolso?'Informações importantes sobre seu pedido e seus acessos digitais.':'Mais praticidade para o seu dia a dia. Seus guias, receitas e materiais de apoio organizados em um só lugar.'}</p>
+<p style="font-size:15px;line-height:1.75;color:#E8E8E2;margin:0">${confirmacao?'Falta confirmar o pagamento para liberar seus materiais.':recuperacao?'Praticidade para sua rotina: você pode concluir sua compra quando quiser.':reembolso?'Informações importantes sobre seu pedido e seus acessos digitais.':'Mais praticidade para o seu dia a dia. Seus guias, receitas e materiais de apoio organizados em um só lugar.'}</p>
 </td></tr>
 <tr><td class="mobile-pad" style="background-color:#FFFFFF;padding:30px 36px 32px">
 ${miolo}
@@ -102,10 +108,29 @@ ${miolo}
 <p style="margin:0;color:#FFF8EC;font-size:13px;font-weight:bold;letter-spacing:0.5px">PULSO <span style="color:#D6A542">·</span> SAÚDE EM MOVIMENTO</p>
 <p style="margin:7px 0 0;color:#C9D2DF;font-size:12px;line-height:1.6">Isabella Bianchi · Nutricionista<br>Luiz Miranda · Treinador Esportivo<br>@pulsosaudeemmovimento</p>
 </td></tr>
-<tr><td style="padding:20px 14px 0;text-align:center;color:#64748B;font-size:11px;line-height:1.65">${recuperacao?'Mensagem de acompanhamento de pedido iniciado no checkout Pulso.':'Mensagem de entrega digital referente ao e-mail informado no checkout.'}<br>${recuperacao?'Você pode interromper os lembretes pelo link incluído nesta mensagem.':reembolso?'Caso precise de mais informações, entre em contato com nossa equipe.':'Guarde este e-mail para encontrar seus materiais sempre que precisar.'}</td></tr>
+<tr><td style="padding:20px 14px 0;text-align:center;color:#64748B;font-size:11px;line-height:1.65">${confirmacao||recuperacao?'Mensagem de acompanhamento de pedido iniciado no checkout Pulso.':'Mensagem de entrega digital referente ao e-mail informado no checkout.'}<br>${confirmacao?'Os materiais chegam após a confirmação do pagamento.':recuperacao?'Você pode interromper os lembretes pelo link incluído nesta mensagem.':reembolso?'Caso precise de mais informações, entre em contato com nossa equipe.':'Guarde este e-mail para encontrar seus materiais sempre que precisar.'}</td></tr>
 </table>
 </td></tr></table>
 </body></html>`;
+}
+
+export async function enviarConfirmacaoPix(reg, id) {
+  const pedido = resumoPedidoPix(reg, id);
+  const saudacao = 'Olá' + (pedido.nome ? ', ' + pedido.nome : '') + '!';
+  const status = 'Aguardando pagamento';
+  const entrega = 'Após a confirmação, seus PDFs serão enviados por e-mail e WhatsApp.';
+  const miolo = `<p>${esc(saudacao)} Recebemos seu pedido do guia da Pulso.</p>
+<p><strong>Pedido ${esc(pedido.referencia)}</strong><br>${esc(status)}</p>
+<ul>${pedido.itens.map(item => '<li>' + esc(item) + '</li>').join('')}</ul>
+<p><strong>Total: ${esc(pedido.total)}</strong></p>
+${botao(pedido.link, pedido.acao)}
+<p>${esc(pedido.prazo)}</p>
+<p><strong>Recebedor do Pix:</strong> ${esc(RECEBEDOR_PULSO)}. Processado pelo Mercado Pago.</p>
+<p>${esc(entrega)}</p>`;
+  const texto = [saudacao, 'Pedido ' + pedido.referencia + ' · ' + status, ...pedido.itens,
+    'Total: ' + pedido.total, pedido.acao + ': ' + pedido.link, pedido.prazo, 'Recebedor: ' + RECEBEDOR_PULSO, entrega].join('\n');
+  return resend(reg.email, 'Pedido recebido · ' + pedido.referencia, molduraReceitas('Pedido recebido!', miolo, { confirmacao: true }),
+    texto, '', 'suporte@isabellabianchi.com.br', anexosMarcaPulso(), 'pulso-confirmacao-pix-' + id);
 }
 
 async function enviarEntregaReceitas(reg,orderId) {
@@ -255,7 +280,9 @@ export function prepararRecuperacaoReceitas(reg, tipo, { cupom = '', expiraEm = 
     utm_campaign: tipo,
   });
   if (tipo === 'rec24h' && cupom) busca.set('cupom', cupom);
-  const link = BASE + '/receitas/' + (plano === 'Premium' ? 'premium' : 'essencial') + '?' + busca.toString();
+  const link = tipo === 'rec30' && reg.metodo === 'pix' && reg.pixPedido?.link
+    ? reg.pixPedido.link
+    : BASE + '/receitas/' + (plano === 'Premium' ? 'premium' : 'essencial') + '?' + busca.toString();
   const saudacao = 'Olá' + (nome ? ', ' + nome : '') + '!';
   const aviso = 'Se você já pagou, desconsidere esta mensagem.';
   const parar = urlParar(reg.email);
@@ -268,6 +295,12 @@ export function prepararRecuperacaoReceitas(reg, tipo, { cupom = '', expiraEm = 
       : 'Você gerou o Pix, mas o pagamento ainda não foi confirmado. Se teve algum imprevisto, pode voltar ao checkout para concluir seu pedido.';
     curto = 'Seu pedido ainda está pendente. Se quiser concluir, acesse o link.';
     acao = 'RETOMAR MEU PEDIDO';
+    if (reg.metodo === 'pix' && reg.pixPedido?.link) {
+      const prazo = resumoPedidoPix(reg, '').prazo;
+      corpo = 'Seu Pix ainda está em aberto. Use o botão para consultar o código do seu pedido. ' + prazo;
+      curto = corpo;
+      acao = 'VER PIX E CONCLUIR PAGAMENTO';
+    }
   } else if (tipo === 'rec6h') {
     assunto = 'Cansou de repetir o almoço e a janta? · Pulso';
     cabecalho = 'Mais variedade, menos indecisão';

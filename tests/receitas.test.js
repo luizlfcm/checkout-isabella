@@ -16,16 +16,17 @@ import webhook from '../api/mp-webhook.js';
 const keep = (keys) => Object.fromEntries(keys.map((k) => [k, process.env[k]]));
 const restore = (old) => Object.entries(old).forEach(([k, v]) => (v == null ? delete process.env[k] : process.env[k] = v));
 
-test('pré-tráfego: consentimento exato, um único WhatsApp após 60min', () => {
+test('pré-tráfego: consentimento para o pedido e um único lembrete após 30 min', () => {
   const html = readFileSync(new URL('../receitas.html', import.meta.url), 'utf8');
   const script = readFileSync(new URL('../api/_lib/recuperacao.js', import.meta.url), 'utf8');
+  const fila = readFileSync(new URL('../api/_lib/fila-whatsapp.js', import.meta.url), 'utf8');
   assert.match(html, /Autorizo a equipe Pulso a enviar/);
   assert.match(html, /um único lembrete pelo WhatsApp/);
-  assert.match(html, /caso meu pagamento não seja concluído/);
+  assert.match(html, /confirmação do meu pedido e, se o pagamento não for concluído/);
   assert.match(html, /Sem spam ou mensagens promocionais/);
   assert.match(html, /id="rec-wa-optin"/);
   assert.doesNotMatch(html, /id="rec-wa-optin"[^>]*checked/);
-  assert.match(script, /'Upstash-Delay': '3600s'/);
+  assert.match(fila, /'Upstash-Delay': '1800s'/);
   assert.match(script, /30 \* MIN/);
   assert.match(script, /6 \* 60 \* MIN/);
   assert.match(script, /24 \* 60 \* MIN/);
@@ -77,7 +78,7 @@ test('privacidade: CAPI das receitas não envia evento sem autorização', async
   } finally { globalThis.fetch = old; }
 });
 
-test('integração simulada: Resend agenda 3 emails e QStash agenda 1 WhatsApp autorizado em 60min', async () => {
+test('integração simulada: Resend agenda 3 emails e QStash agenda 1 WhatsApp autorizado em 30 min', async () => {
   const envKeys = ['RECUPERACAO_RECEITAS','RECUPERACAO_WHATSAPP_RECEITAS','RECUPERACAO_DESCONTO_SECRET','KV_REST_API_URL','KV_REST_API_TOKEN','QSTASH_TOKEN','RESEND_API_KEY','CHECKOUT_URL'];
   const env = keep(envKeys), originalFetch = globalThis.fetch;
   const kv = new Map(), emails = [], fila = [], cancelados = [];
@@ -123,7 +124,7 @@ test('integração simulada: Resend agenda 3 emails e QStash agenda 1 WhatsApp a
     assert.deepEqual(emails.map(e => Math.round((Date.parse(e.scheduled_at) - Date.now())/60000)), [30, 360, 1440]);
     assert.match(emails[2].subject, /15%/);
     assert.equal(fila.length, 1);
-    assert.equal(fila[0].headers['Upstash-Delay'], '3600s');
+    assert.equal(fila[0].headers['Upstash-Delay'], '1800s');
     assert.equal(fila[0].body, '');
     assert.match(fila[0].url, /\/recuperacao$/);
     await agendarRecuperacao(reg, 'pix', '', 'ORD01PULSOTESTEB000002');
@@ -194,7 +195,7 @@ test('recuperação Pulso: e-mails com diferentes abordagens, link correto e val
   const old = keep(['RECUPERACAO_DESCONTO_SECRET']);
   try {
     process.env.RECUPERACAO_DESCONTO_SECRET = 'segredo-local-de-teste-nao-produção';
-    const agora = Date.UTC(2026,11,4,12);
+    const agora = Date.now();
     const reg = { produto:'receitas_premium', nome:'Ana Teste', email:'ana@exemplo.com', metodo:'pix', valor:'29.90' };
     const cupom = gerarCupomReceitas(reg.produto, reg.email, agora);
     const antes = prepararRecuperacaoReceitas(reg, 'rec30');

@@ -20,6 +20,45 @@ export function destinoRecuperacaoWhatsApp(id) {
   return destinoWhatsApp(id) + '/recuperacao';
 }
 
+export function destinoConfirmacaoPix(id) {
+  return destinoWhatsApp(id) + '/confirmacao';
+}
+
+export async function enfileirarAvisoReceitas(id, tipo) {
+  const recuperacao = tipo === 'recuperacao';
+  const destino = recuperacao ? destinoRecuperacaoWhatsApp(id) : destinoConfirmacaoPix(id);
+  const token = String(process.env.QSTASH_TOKEN || '').trim();
+  if (!token) throw new Error('QStash ausente');
+  const r = await fetch('https://qstash.upstash.io/v2/publish/' + destino, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'text/plain',
+      'Upstash-Method': 'POST',
+      ...(recuperacao ? { 'Upstash-Delay': '1800s' } : {}),
+      'Upstash-Retries': '4',
+      'Upstash-Deduplication-Id': 'pulso-' + tipo + '-' + id,
+    },
+    body: '',
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!r.ok) throw new Error('Agendamento QStash HTTP ' + r.status);
+}
+
+export async function enviarTextoWhatsApp(numero, texto) {
+  const host = String(process.env.EVOLUTION_API_URL || '').replace(/\/$/, '');
+  const instancia = String(process.env.EVOLUTION_INSTANCE || '');
+  const chave = String(process.env.EVOLUTION_API_KEY || '');
+  if (!host.startsWith('https://') || !instancia || !chave) throw new Error('Evolution indisponível');
+  const r = await fetch(host + '/message/sendText/' + encodeURIComponent(instancia), {
+    method: 'POST',
+    headers: { apikey: chave, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ number: numero, text: texto }),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!r.ok) throw new Error('Evolution HTTP ' + r.status);
+}
+
 // JWT HS256 da Upstash, com dupla chave para permitir rotação. Verifica corpo
 // vazio exato (publicação sem PII) e URL original, sem confiar no Host recebido.
 export function assinaturaQStashValida(token, destino, corpo = '') {

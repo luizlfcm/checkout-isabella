@@ -8,6 +8,8 @@ import { ehReceitas, entregaPronta } from './_lib/receitas.js';
 import { limiteParcelas } from './_lib/parcelamento.js';
 import { validarCupomReceitas, aplicarCupomReceitas, chaveCompradorReceitas } from './_lib/desconto-recuperacao.js';
 import { cmd } from './_lib/redis.js';
+import { enfileirarAvisoReceitas } from './_lib/fila-whatsapp.js';
+import { AUTORIZACAO_WHATSAPP_PEDIDO, dadosPixPedido } from './_lib/pedido-pix.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -110,12 +112,12 @@ export default async function handler(req, res) {
   const recWhatsAutorizado = ehReceitas(b.produto) && b.whatsappRecuperacaoAutorizado === true;
   const reg = {
     atrib, whatsapp, whatsappRecuperacaoAutorizado: recWhatsAutorizado,
-    // Auditoria: texto exato e momento da escolha. Não cria nova caixa no checkout.
-    whatsappRecuperacaoTexto: recWhatsAutorizado
-      ? 'Autorizo a equipe Pulso a enviar um único lembrete pelo WhatsApp caso meu pagamento não seja concluído.' : '',
+    whatsappPedidoAutorizado: recWhatsAutorizado,
+    whatsappRecuperacaoTexto: recWhatsAutorizado ? AUTORIZACAO_WHATSAPP_PEDIDO : '',
     whatsappRecuperacaoEm: recWhatsAutorizado ? new Date().toISOString() : '',
     metaConsentimento: ehReceitas(b.produto) && b.metaConsentimento === true,
     produto: String(b.produto), avulso: calc.avulso ? calc.avulso.id : '', email, nome, flags: calc.flags, bumps: calc.bumps, itens: calc.itens, valor: calc.valor, metodo, parcelas, desconto: calc.descontoRecuperacao ? 'recuperacao15' : calc.saida ? 'saida10' : '',
+    ...(ehReceitas(b.produto) && metodo === 'pix' ? { pixPedido: dadosPixPedido(data) } : {}),
     fbp: adsAllowed ? (b.fbp || '') : '', fbc: fbcFinal, ip: fwd, ua: String(req.headers['user-agent'] || '').slice(0, 250),
     // Nunca encaminhar ao Pixel/CAPI o cupom assinado ou o e-mail incluído no link de recuperação.
     url: (() => {
@@ -147,7 +149,13 @@ export default async function handler(req, res) {
   }
 
   const pm = pay.payment_method || {};
-  await agendarRecuperacao(reg, 'pix', pm.qr_code || '', data.id); // vale para todos os produtos e links avulsos (RECUPERACAO=0 desliga)
+  const tarefas = !ehReceitas(reg.produto) || st === 'pendente'
+    ? [agendarRecuperacao(reg, 'pix', pm.qr_code || '', data.id)] : [];
+  if (ehReceitas(reg.produto) && st === 'pendente' && (pm.qr_code || reg.pixPedido.link)) {
+    tarefas.push(enfileirarAvisoReceitas(data.id, 'confirmacao').catch(erro =>
+      console.error('pedido Pulso: falha ao agendar confirmação', erro?.message)));
+  }
+  await Promise.all(tarefas);
   return res.status(200).json({
     ok: true, id: data.id, status: 'pendente', valor: calc.valor,
     pix: { copiaECola: pm.qr_code || '', qrBase64: pm.qr_code_base64 || '', link: pm.ticket_url || '' },
