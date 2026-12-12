@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { notificarDashboard, notificarStatus } from '../api/_lib/dashboard.js';
-import testar from '../api/testar-dashboard.js';
+import testar from '../api/mp-webhook.js';
 
 test('dashboard recebe o mesmo produto em status, compra e reembolso, somente em produção', async (t) => {
   const ambiente = {
@@ -49,9 +49,9 @@ test('dashboard recebe o mesmo produto em status, compra e reembolso, somente em
   assert.equal(recebidos.length, 3);
 
   const res = { setHeader() {}, status(code) { this.code = code; return this; }, json(body) { this.body = body; } };
-  await testar({ method: 'POST', headers: {} }, res);
+  await testar({ method: 'POST', query: { diagnostico: 'dashboard' }, headers: {} }, res);
   assert.equal(res.code, 401);
-  await testar({ method: 'POST', headers: { 'x-checkout-secret': ambiente.DASHBOARD_WEBHOOK_SECRET } }, res);
+  await testar({ method: 'POST', query: { diagnostico: 'dashboard' }, headers: { 'x-checkout-secret': ambiente.DASHBOARD_WEBHOOK_SECRET } }, res);
   assert.equal(res.code, 200);
   assert.equal(res.body.gravacao, false);
   assert.deepEqual(recebidos.at(-1), { evento: 'INTEGRATION_CHECK', catalogo: true, meta: false });
