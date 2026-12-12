@@ -8,6 +8,7 @@ import handler, { executarEntregaWhatsApp } from '../api/processar-entrega.js';
 const nomes = ['KV_REST_API_URL', 'KV_REST_API_TOKEN', 'QSTASH_TOKEN',
   'QSTASH_CURRENT_SIGNING_KEY', 'QSTASH_NEXT_SIGNING_KEY',
   'CHECKOUT_URL', 'RECEITAS_DOWNLOAD_SECRET',
+  'R2_ACCOUNT_ID', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY',
   'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE'];
 const salvar = () => Object.fromEntries(nomes.map((k) => [k, process.env[k]]));
 function restaurar(env) {
@@ -118,6 +119,8 @@ test('worker recusa chamada sem assinatura e reenvia apenas o PDF pendente', asy
       EVOLUTION_API_URL: 'https://evolution.teste.com',
       EVOLUTION_API_KEY: 'chave-evolution',
       EVOLUTION_INSTANCE: 'pulso',
+      R2_ACCOUNT_ID: 'a'.repeat(32), R2_BUCKET: 'materiais',
+      R2_ACCESS_KEY_ID: 'fixture', R2_SECRET_ACCESS_KEY: 'fixture',
     });
     redis.set('pulso:dev:chk_order:' + pedido, JSON.stringify({
       produto: 'receitas_essencial', nome: 'Ana', whatsapp: '5521999999999', bumps: [],
