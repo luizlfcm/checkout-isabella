@@ -2,6 +2,9 @@
 // API de Conversões, com o MESMO event_id do pixel do navegador (o Meta deduplica).
 // O Purchase é enviado em outro ponto (pedido.js), quando o pagamento é confirmado.
 import { createHash } from 'crypto';
+import { cmd } from './_lib/redis.js';
+import { validRetry } from './_lib/capi-retry.js';
+import { retryCapiPurchase } from './_lib/pedido.js';
 import { PRODUTOS, envId, metaPixelId } from './_lib/produtos.js';
 
 const PERMITIDOS = new Set(['PageView', 'ViewContent', 'Lead', 'InitiateCheckout', 'AddPaymentInfo']);
@@ -25,6 +28,8 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end();
   try {
     const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    if(b.capiRetry){if(!validRetry(b))return res.status(401).end();const result=await retryCapiPurchase(String(b.capiRetry));return res.status(['retry','busy'].includes(result)?503:200).end();}
+    if(process.env.VERCEL_ENV!=='production')return res.status(204).end();
     const id = String(b.produto || '');
     const p = PRODUTOS[id];
     const evento = String(b.evento || '');
@@ -34,6 +39,17 @@ export default async function handler(req, res) {
     // identificadores, IP, navegação ou e-mail com a API de Conversões.
     if (id.startsWith('receitas_') && b.metaConsentimento !== true) return res.status(204).end();
 
+    if(id.startsWith('receitas_')){
+      const source=urlSemDadosDeCompra(b.url||req.headers.referer);
+      const origin=source&&new URL(source).origin;
+      const pv=origin==='https://receitas.isabellabianchi.com.br';
+      if(!origin||(!pv&&origin!=='https://pagamento.isabellabianchi.com.br')||(req.headers.origin&&req.headers.origin!==origin))return res.status(204).end();
+      // A expansão da CAPI à PV depende da categoria/permissões confirmadas no Gerenciador de Eventos.
+      if(pv&&(process.env.META_RECEITAS_PV_CAPI_ALLOWED!=='1'||!['PageView','ViewContent'].includes(evento)))return res.status(204).end();
+      const bucket='chk_meta_rate:'+sha(String(req.headers['x-forwarded-for']||'').split(',')[0]+':'+id)+':'+Math.floor(Date.now()/60000);
+      await cmd(['SET',bucket,'0','NX','EX','120']);
+      if(Number(await cmd(['INCR',bucket]))>90)return res.status(429).end();
+    }
     const pixel = metaPixelId(id);
     const tok = process.env[`META_CAPI_TOKEN_${envId(id)}`] || (id.startsWith('receitas_') ? process.env.META_CAPI_TOKEN_RECEITAS : '') || process.env.META_CAPI_TOKEN;
     if (!pixel || !tok) return res.status(204).end();
@@ -67,7 +83,7 @@ export default async function handler(req, res) {
     if (testCode) body.test_event_code = testCode;
 
     const r = await fetch(`https://graph.facebook.com/v26.0/${pixel}/events?access_token=${encodeURIComponent(tok)}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000),
     });
     if (!r.ok) {
       const j = await r.json().catch(() => ({}));
@@ -75,6 +91,7 @@ export default async function handler(req, res) {
     }
   } catch (e) {
     console.error('capi evento: falha', e?.message);
+    if(req.body?.capiRetry || (typeof req.body==='string' && req.body.includes('capiRetry')))return res.status(503).end();
   }
   return res.status(204).end();
 }

@@ -139,7 +139,7 @@ export default async function handler(req, res) {
   if (metodo === 'card') {
     if (st === 'aprovado') {
       try { await processarPedido(data.id); } catch (e) { console.error('liberar cartão', e); }
-      return res.status(200).json({ ok: true, id: data.id, status: 'aprovado' });
+      return res.status(200).json({ ok: true, id: data.id, status: 'aprovado', valor: Number(reg.valor), metaConsentimento: reg.metaConsentimento===true });
     }
     if (st === 'falhou' || ['rejected', 'failed'].includes(String(pay.status).toLowerCase())) {
       await agendarRecuperacao(reg, 'cartao', '', data.id); // vale para todos os produtos e links avulsos (RECUPERACAO=0 desliga)

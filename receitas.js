@@ -80,7 +80,7 @@
   function fbc() { return readCookie('_fbc') || (atrib.fbclid ? `fb.1.${Date.now()}.${atrib.fbclid}` : ''); }
   const eventId = (name) => `${name}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
   function pixel(ev, value, id) {
-    if (!cfg?.pixelId || !window.PulsoConsent?.allowed()) return;
+    if (location.hostname!=='pagamento.isabellabianchi.com.br' || !cfg?.pixelId || !window.PulsoConsent?.allowed()) return;
     const eid = id || eventId(ev.toLowerCase());
     if (window.fbq) try { window.fbq('track', ev, { currency: 'BRL', value, content_name: cfg.produto.nome }, { eventID: eid }); } catch { /* publicidade opcional */ }
     if (ev !== 'Purchase') {
@@ -89,7 +89,7 @@
     }
   }
   function initPixel() {
-    if (!cfg?.pixelId || pixelInitialized || !window.PulsoConsent?.allowed()) return;
+    if (location.hostname!=='pagamento.isabellabianchi.com.br' || !cfg?.pixelId || pixelInitialized || !window.PulsoConsent?.allowed()) return;
     pixelInitialized = true;
     // Inicialização oficial do Meta Pixel para conservar eventos em fila até o SDK carregar.
     !function (f, b, e, v, n, t, s) {
@@ -333,7 +333,7 @@
       if (!response.ok) { retryKey = ''; paymentError(data.error || 'Não foi possível concluir. Confira os dados e tente novamente.'); return; }
       orderId = data.id; retryKey = '';
       pixel('AddPaymentInfo', total());
-      if (data.status === 'aprovado') { succeed(); return; }
+      if (data.status === 'aprovado') { orderId = data.id || orderId; succeed(data); return; }
       if (data.pix) {
         exibirPix(data);
       } else { visible('pending-screen'); }
@@ -377,7 +377,7 @@
       const data = await resposta.json();
       $('checkout').hidden = false;
       $('loading').hidden = true;
-      if (data.status === 'aprovado') { succeed(); return; }
+      if (data.status === 'aprovado') { orderId = data.id || orderId; succeed(data); return; }
       orderId = data.id;
       $('copy-pix').addEventListener('click', copyPix);
       $('back-payment').addEventListener('click', () => location.assign(location.pathname));
@@ -394,7 +394,7 @@
       try {
         const r = await fetch(`/api/status?id=${encodeURIComponent(orderId)}`, { cache: 'no-store' });
         const data = await r.json();
-        if (data.status === 'aprovado') { clearInterval(pollTimer); succeed(); }
+        if (data.status === 'aprovado') { clearInterval(pollTimer); succeed(data); }
         else if (['falhou', 'reembolsado'].includes(data.status)) {
           clearInterval(pollTimer);
           if (retomar) falhaRetomada('Este Pix já não está disponível.');
@@ -403,8 +403,10 @@
       } catch { /* aguardar conexão */ }
     }, 4500);
   }
-  function succeed() {
-    if (orderId) pixel('Purchase', total(), `purchase_${orderId}`);
+  const reportedPurchases=new Set();
+  function succeed(data) {
+    const paid=Number(data?.valor);
+    if (orderId && data?.metaConsentimento===true && Number.isFinite(paid) && paid>0 && !reportedPurchases.has(orderId) && window.PulsoConsent?.allowed()) { reportedPurchases.add(orderId); pixel('Purchase', paid, `purchase_${orderId}`); }
     $('success-email').textContent = buyerEmail ? `E-mail: ${buyerEmail}` : '';
     $('success-phone').textContent = buyerPhone ? `WhatsApp: ${$('buyer-phone').value}` : '';
     visible('success-screen');
