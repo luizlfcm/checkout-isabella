@@ -158,7 +158,7 @@ export async function processarPedido(orderId, { repetirDashboard = false } = {}
     // Links avulsos (compra de dentro do app, de quem já é aluno) não vão para a API de Conversões da Meta, para não distorcer a otimização dos anúncios (CAPI_AVULSOS=1 liga).
     // Respeitar a opção de publicidade; isso NÃO interfere na entrega dos PDFs.
     if ((!reg.avulso || process.env.CAPI_AVULSOS === '1') &&
-        (!ehReceitas(reg.produto) || reg.metaConsentimento === true)) {
+        (!ehReceitas(reg.produto) || (reg.metaAdsAllowed??reg.metaConsentimento) === true)) {
       try { const result=await attemptCapi(String(orderId),reg,capiPurchase,!!primeira); if(result==='retry') await enqueueCapi(String(orderId)); }
       catch(e){console.error('capi: fila/estado indisponível',e?.message);}
     }
@@ -216,13 +216,13 @@ export async function processarPedido(orderId, { repetirDashboard = false } = {}
   if (repetirDashboard && ehReceitas(reg.produto) && (!statusNoDashboard || !eventoNoDashboard)) {
     throw new Error('Dashboard não confirmou o evento da Pulso');
   }
-  return { status, email: reg.email, ...(status==='aprovado' ? { valor: Number(reg.valor), metaConsentimento: reg.metaConsentimento===true } : {}) };
+  return { status, email: reg.email, ...(status==='aprovado' ? { valor: Number(reg.valor), metaAdsAllowed:(reg.metaAdsAllowed??reg.metaConsentimento)===true, metaConsentimento: reg.metaConsentimento===true } : {}) };
 }
 
 // Apenas a fila autenticada. Não repete entrega ou notificações.
 export async function retryCapiPurchase(id){
   const raw=await cmd(['GET',chaveRegistro(id)]); if(!raw||!await cmd(['GET','chk_paid:'+id]))return 'done';
-  const reg=JSON.parse(raw); if((reg.avulso&&process.env.CAPI_AVULSOS!=='1')||(ehReceitas(reg.produto)&&reg.metaConsentimento!==true))return 'done';
+  const reg=JSON.parse(raw); if((reg.avulso&&process.env.CAPI_AVULSOS!=='1')||(ehReceitas(reg.produto)&&(reg.metaAdsAllowed??reg.metaConsentimento)!==true))return 'done';
   const {ok,data}=await mpFetch('/v1/orders/'+encodeURIComponent(id)); if(!ok)return 'retry'; if(statusSimples(data)!=='aprovado')return 'done';
   return attemptCapi(id,reg,capiPurchase);
 }

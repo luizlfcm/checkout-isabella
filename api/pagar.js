@@ -100,7 +100,7 @@ export default async function handler(req, res) {
   const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
   // UTMs operacionais continuam disponíveis; identificadores de anúncios
   // só são armazenados com autorização explícita nos checkouts Pulso.
-  const adsAllowed = !ehReceitas(b.produto) || b.metaConsentimento === true;
+  const adsAllowed = !ehReceitas(b.produto) || (b.metaAdsAllowed??b.metaConsentimento) === true;
   const atrib = {};
   for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'utm_id', 'src', 'sck', 'fbclid', 'ref', 'qsid', 'origem']) {
     if (k === 'fbclid' && !adsAllowed) continue;
@@ -115,7 +115,7 @@ export default async function handler(req, res) {
     whatsappPedidoAutorizado: recWhatsAutorizado,
     whatsappRecuperacaoTexto: recWhatsAutorizado ? AUTORIZACAO_WHATSAPP_PEDIDO : '',
     whatsappRecuperacaoEm: recWhatsAutorizado ? new Date().toISOString() : '',
-    metaConsentimento: ehReceitas(b.produto) && b.metaConsentimento === true,
+    metaAdsAllowed: ehReceitas(b.produto) && adsAllowed, metaConsentimento: ehReceitas(b.produto) && b.metaConsentimento === true && adsAllowed,
     produto: String(b.produto), avulso: calc.avulso ? calc.avulso.id : '', email, nome, flags: calc.flags, bumps: calc.bumps, itens: calc.itens, valor: calc.valor, metodo, parcelas, desconto: calc.descontoRecuperacao ? 'recuperacao15' : calc.saida ? 'saida10' : '',
     ...(ehReceitas(b.produto) && metodo === 'pix' ? { pixPedido: await registrarDadosPixPedido(data, chaveRegistro(data.id)) } : {}),
     fbp: adsAllowed ? (b.fbp || '') : '', fbc: fbcFinal, ip: fwd, ua: String(req.headers['user-agent'] || '').slice(0, 250),
@@ -139,7 +139,7 @@ export default async function handler(req, res) {
   if (metodo === 'card') {
     if (st === 'aprovado') {
       try { await processarPedido(data.id); } catch (e) { console.error('liberar cartão', e); }
-      return res.status(200).json({ ok: true, id: data.id, status: 'aprovado', valor: Number(reg.valor), metaConsentimento: reg.metaConsentimento===true });
+      return res.status(200).json({ ok: true, id: data.id, status: 'aprovado', valor: Number(reg.valor), metaAdsAllowed:(reg.metaAdsAllowed??reg.metaConsentimento)===true, metaConsentimento: reg.metaConsentimento===true });
     }
     if (st === 'falhou' || ['rejected', 'failed'].includes(String(pay.status).toLowerCase())) {
       await agendarRecuperacao(reg, 'cartao', '', data.id); // vale para todos os produtos e links avulsos (RECUPERACAO=0 desliga)

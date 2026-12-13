@@ -85,7 +85,7 @@
     if (window.fbq) try { window.fbq('track', ev, { currency: 'BRL', value, content_name: cfg.produto.nome }, { eventID: eid }); } catch { /* publicidade opcional */ }
     if (ev !== 'Purchase') {
       fetch('/api/evento', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-        body: JSON.stringify({ produto, evento: ev, id: eid, valor: value, url: location.origin + location.pathname, fbp: readCookie('_fbp'), fbc: fbc(), email: buyerEmail, nome: $('buyer-name').value, metaConsentimento: true }) }).catch(() => {});
+        body: JSON.stringify({ produto, evento: ev, id: eid, valor: value, url: location.origin + location.pathname, fbp: readCookie('_fbp'), fbc: fbc(), email: buyerEmail, nome: $('buyer-name').value, metaAdsAllowed: true, metaConsentimento: window.PulsoConsent?.status()==='sim' }) }).catch(() => {});
     }
   }
   function initPixel() {
@@ -319,7 +319,7 @@
       whatsappRecuperacaoAutorizado: $('rec-wa-optin').checked,
       ...(cfg.cupomAtivo ? { cupom: cupomLink } : {}),
       metodo, bumps: [...selected], tentativa: retryKey,
-      metaConsentimento: window.PulsoConsent?.allowed() === true,
+      metaAdsAllowed: window.PulsoConsent?.allowed() === true, metaConsentimento: window.PulsoConsent?.status()==='sim',
       atrib, fbp: window.PulsoConsent?.allowed() ? readCookie('_fbp') : '',
       fbc: window.PulsoConsent?.allowed() ? fbc() : '',
     };
@@ -406,7 +406,7 @@
   const reportedPurchases=new Set();
   function succeed(data) {
     const paid=Number(data?.valor);
-    if (orderId && data?.metaConsentimento===true && Number.isFinite(paid) && paid>0 && !reportedPurchases.has(orderId) && window.PulsoConsent?.allowed()) { reportedPurchases.add(orderId); pixel('Purchase', paid, `purchase_${orderId}`); }
+    if (orderId && (data?.metaAdsAllowed??data?.metaConsentimento)===true && Number.isFinite(paid) && paid>0 && !reportedPurchases.has(orderId) && window.PulsoConsent?.allowed()) { reportedPurchases.add(orderId); pixel('Purchase', paid, `purchase_${orderId}`); }
     $('success-email').textContent = buyerEmail ? `E-mail: ${buyerEmail}` : '';
     $('success-phone').textContent = buyerPhone ? `WhatsApp: ${$('buyer-phone').value}` : '';
     visible('success-screen');

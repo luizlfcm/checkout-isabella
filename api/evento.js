@@ -35,9 +35,9 @@ export default async function handler(req, res) {
     const evento = String(b.evento || '');
     const eid = String(b.id || '');
     if (!p || !PERMITIDOS.has(evento) || !/^[A-Za-z0-9_-]{6,60}$/.test(eid)) return res.status(204).end();
-    // Para a Pulso, ausência de consentimento é recusa: não compartilhar
+    // Para a Pulso, respeitar a preferência de publicidade: não compartilhar
     // identificadores, IP, navegação ou e-mail com a API de Conversões.
-    if (id.startsWith('receitas_') && b.metaConsentimento !== true) return res.status(204).end();
+    if (id.startsWith('receitas_') && (b.metaAdsAllowed??b.metaConsentimento) !== true) return res.status(204).end();
 
     if(id.startsWith('receitas_')){
       const source=urlSemDadosDeCompra(b.url||req.headers.referer);

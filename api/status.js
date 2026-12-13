@@ -24,7 +24,7 @@ async function retomarPix(req, res) {
     const status = statusDetalhado(data);
     if (status === 'aprovado') {
       await processarPedido(id);
-      return res.status(200).json({ id, status, valor: Number(reg.valor), metaConsentimento: reg.metaConsentimento===true });
+      return res.status(200).json({ id, status, valor: Number(reg.valor), metaAdsAllowed:(reg.metaAdsAllowed??reg.metaConsentimento)===true, metaConsentimento: reg.metaConsentimento===true });
     }
     if (status !== 'pendente' || reg.pixPedido.venceEm <= Date.now()) {
       return res.status(410).json({ status: status === 'pendente' ? 'expirado' : status });
@@ -48,7 +48,7 @@ export default async function handler(req, res) {
   if (!id) return res.status(400).json({ error: 'id ausente' });
   try {
     const r = await processarPedido(id);
-    return res.status(200).json({ status: r.status, ...(r.status==='aprovado' && !r.ignorado ? { valor: r.valor, metaConsentimento: r.metaConsentimento===true } : {}) });
+    return res.status(200).json({ status: r.status, ...(r.status==='aprovado' && !r.ignorado ? { valor: r.valor, metaAdsAllowed:(r.metaAdsAllowed??r.metaConsentimento)===true, metaConsentimento: r.metaConsentimento===true } : {}) });
   } catch (e) {
     console.error('status', e);
     return res.status(200).json({ status: 'pendente' });
