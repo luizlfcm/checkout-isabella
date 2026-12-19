@@ -2,12 +2,14 @@
 import { randomUUID } from 'crypto';
 import { calcular } from './_lib/produtos.js';
 import { mpFetch, cpfValido, mensagemRecusa } from './_lib/mp.js';
-import { salvarRegistro, processarPedido, statusSimples, statusDetalhado, registrarStatus } from './_lib/pedido.js';
+import { chaveRegistro, salvarRegistro, processarPedido, statusSimples, statusDetalhado, registrarStatus } from './_lib/pedido.js';
 import { agendarRecuperacao } from './_lib/recuperacao.js';
 import { ehReceitas, entregaPronta } from './_lib/receitas.js';
 import { limiteParcelas } from './_lib/parcelamento.js';
 import { validarCupomReceitas, aplicarCupomReceitas, chaveCompradorReceitas } from './_lib/desconto-recuperacao.js';
 import { cmd } from './_lib/redis.js';
+import { enfileirarAvisoReceitas } from './_lib/fila-whatsapp.js';
+import { AUTORIZACAO_WHATSAPP_PEDIDO, registrarDadosPixPedido } from './_lib/pedido-pix.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -100,7 +102,7 @@ export default async function handler(req, res) {
   const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
   // UTMs operacionais continuam disponíveis; identificadores de anúncios
   // só são armazenados com autorização explícita nos checkouts Pulso.
-  const adsAllowed = !ehReceitas(b.produto) || b.metaConsentimento === true;
+  const adsAllowed = !ehReceitas(b.produto) || (b.metaAdsAllowed??b.metaConsentimento) === true;
   const atrib = {};
   for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'utm_id', 'src', 'sck', 'fbclid', 'ref', 'qsid', 'origem']) {
     if (k === 'fbclid' && !adsAllowed) continue;
@@ -112,14 +114,16 @@ export default async function handler(req, res) {
   const recWhatsAutorizado = whatsappAutorizado && b.whatsappRecuperacaoAutorizado === true;
   const reg = {
     atrib, whatsapp, whatsappAutorizado, whatsappRecuperacaoAutorizado: recWhatsAutorizado,
+    whatsappPedidoAutorizado: whatsappAutorizado,
     // Auditoria: texto exato e momento da escolha.
-    whatsappAutorizacaoTexto: whatsappAutorizado ? 'Receber confirmação, acesso e um lembrete de pagamento pelo WhatsApp (opcional).' : '',
+    whatsappAutorizacaoTexto: whatsappAutorizado ? AUTORIZACAO_WHATSAPP_PEDIDO : '',
     whatsappAutorizacaoEm: whatsappAutorizado ? new Date().toISOString() : '',
     whatsappRecuperacaoTexto: recWhatsAutorizado
-      ? 'Receber confirmação, acesso e um lembrete de pagamento pelo WhatsApp (opcional).' : '',
+      ? AUTORIZACAO_WHATSAPP_PEDIDO : '',
     whatsappRecuperacaoEm: recWhatsAutorizado ? new Date().toISOString() : '',
-    metaConsentimento: ehReceitas(b.produto) && b.metaConsentimento === true,
+    metaAdsAllowed: ehReceitas(b.produto) && adsAllowed, metaConsentimento: ehReceitas(b.produto) && b.metaConsentimento === true && adsAllowed,
     produto: String(b.produto), avulso: calc.avulso ? calc.avulso.id : '', email, nome, flags: calc.flags, bumps: calc.bumps, itens: calc.itens, valor: calc.valor, metodo, parcelas, desconto: calc.descontoRecuperacao ? 'recuperacao15' : calc.saida ? 'saida10' : '',
+    ...(ehReceitas(b.produto) && metodo === 'pix' ? { pixPedido: await registrarDadosPixPedido(data, chaveRegistro(data.id)) } : {}),
     fbp: adsAllowed ? (b.fbp || '') : '', fbc: fbcFinal, ip: fwd, ua: String(req.headers['user-agent'] || '').slice(0, 250),
     // Nunca encaminhar ao Pixel/CAPI o cupom assinado ou o e-mail incluído no link de recuperação.
     url: (() => {
@@ -141,7 +145,7 @@ export default async function handler(req, res) {
   if (metodo === 'card') {
     if (st === 'aprovado') {
       try { await processarPedido(data.id); } catch (e) { console.error('liberar cartão', e); }
-      return res.status(200).json({ ok: true, id: data.id, status: 'aprovado' });
+      return res.status(200).json({ ok: true, id: data.id, status: 'aprovado', valor: Number(reg.valor), metaAdsAllowed:(reg.metaAdsAllowed??reg.metaConsentimento)===true, metaConsentimento: reg.metaConsentimento===true });
     }
     if (st === 'falhou' || ['rejected', 'failed'].includes(String(pay.status).toLowerCase())) {
       await agendarRecuperacao(reg, 'cartao', '', data.id); // vale para todos os produtos e links avulsos (RECUPERACAO=0 desliga)
@@ -151,7 +155,13 @@ export default async function handler(req, res) {
   }
 
   const pm = pay.payment_method || {};
-  await agendarRecuperacao(reg, 'pix', pm.qr_code || '', data.id); // vale para todos os produtos e links avulsos (RECUPERACAO=0 desliga)
+  const tarefas = !ehReceitas(reg.produto) || st === 'pendente'
+    ? [agendarRecuperacao(reg, 'pix', pm.qr_code || '', data.id)] : [];
+  if (ehReceitas(reg.produto) && st === 'pendente' && (pm.qr_code || reg.pixPedido.link)) {
+    tarefas.push(enfileirarAvisoReceitas(data.id, 'confirmacao').catch(erro =>
+      console.error('pedido Pulso: falha ao agendar confirmação', erro?.message)));
+  }
+  await Promise.all(tarefas);
   return res.status(200).json({
     ok: true, id: data.id, status: 'pendente', valor: calc.valor,
     pix: { copiaECola: pm.qr_code || '', qrBase64: pm.qr_code_base64 || '', link: pm.ticket_url || '' },

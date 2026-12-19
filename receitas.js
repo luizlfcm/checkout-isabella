@@ -6,6 +6,7 @@
   const slug = location.pathname.split('/').filter(Boolean)[1] || '';
   const produto = ['essencial', 'premium'].includes(slug) ? `receitas_${slug}` : '';
   const query = new URLSearchParams(location.search);
+  const retomar = new URLSearchParams(location.hash.slice(1)).get('pedido');
   // Links de recuperação incluem e-mail e cupom pessoal. Guardar a oferta apenas
   // nesta aba, remover dados privados da barra de endereços antes do Meta Pixel
   // e preservar o cupom se o comprador recarregar a página.
@@ -79,16 +80,16 @@
   function fbc() { return readCookie('_fbc') || (atrib.fbclid ? `fb.1.${Date.now()}.${atrib.fbclid}` : ''); }
   const eventId = (name) => `${name}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
   function pixel(ev, value, id) {
-    if (!cfg?.pixelId || !window.PulsoConsent?.allowed()) return;
+    if (location.hostname!=='pagamento.isabellabianchi.com.br' || !cfg?.pixelId || !window.PulsoConsent?.allowed()) return;
     const eid = id || eventId(ev.toLowerCase());
     if (window.fbq) try { window.fbq('track', ev, { currency: 'BRL', value, content_name: cfg.produto.nome }, { eventID: eid }); } catch { /* publicidade opcional */ }
     if (ev !== 'Purchase') {
       fetch('/api/evento', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-        body: JSON.stringify({ produto, evento: ev, id: eid, valor: value, url: location.origin + location.pathname, fbp: readCookie('_fbp'), fbc: fbc(), email: buyerEmail, nome: $('buyer-name').value, metaConsentimento: true }) }).catch(() => {});
+        body: JSON.stringify({ produto, evento: ev, id: eid, valor: value, url: location.origin + location.pathname, fbp: readCookie('_fbp'), fbc: fbc(), email: buyerEmail, nome: $('buyer-name').value, metaAdsAllowed: true, metaConsentimento: window.PulsoConsent?.status()==='sim' }) }).catch(() => {});
     }
   }
   function initPixel() {
-    if (!cfg?.pixelId || pixelInitialized || !window.PulsoConsent?.allowed()) return;
+    if (location.hostname!=='pagamento.isabellabianchi.com.br' || !cfg?.pixelId || pixelInitialized || !window.PulsoConsent?.allowed()) return;
     pixelInitialized = true;
     // Inicialização oficial do Meta Pixel para conservar eventos em fila até o SDK carregar.
     !function (f, b, e, v, n, t, s) {
@@ -326,7 +327,7 @@
       whatsappRecuperacaoAutorizado: $('rec-wa-optin').checked,
       ...(cfg.cupomAtivo ? { cupom: cupomLink } : {}),
       metodo, bumps: [...selected], tentativa: retryKey,
-      metaConsentimento: window.PulsoConsent?.allowed() === true,
+      metaAdsAllowed: window.PulsoConsent?.allowed() === true, metaConsentimento: window.PulsoConsent?.status()==='sim',
       atrib, fbp: window.PulsoConsent?.allowed() ? readCookie('_fbp') : '',
       fbc: window.PulsoConsent?.allowed() ? fbc() : '',
     };
@@ -340,12 +341,9 @@
       if (!response.ok) { retryKey = ''; paymentError(data.error || 'Não foi possível concluir. Confira os dados e tente novamente.'); return; }
       orderId = data.id; retryKey = '';
       pixel('AddPaymentInfo', total());
-      if (data.status === 'aprovado') { succeed(); return; }
+      if (data.status === 'aprovado') { orderId = data.id || orderId; succeed(data); return; }
       if (data.pix) {
-        $('pix-amount').textContent = brl(data.valor);
-        $('pix-copy').value = data.pix.copiaECola || '';
-        $('pix-qr').src = `data:image/png;base64,${data.pix.qrBase64 || ''}`;
-        visible('pix-screen');
+        exibirPix(data);
       } else { visible('pending-screen'); }
       startPolling();
     } catch (e) {
@@ -353,6 +351,49 @@
       paymentError(metodo === 'card' ? 'Não foi possível validar o cartão. Confira os dados ou tente Pix.' : 'Conexão instável. Tente novamente sem fechar a página.');
     } finally { sending = false; showSummary(); }
   }
+  function exibirPix(data) {
+    $('pix-amount').textContent = brl(data.valor);
+    $('pix-copy').value = data.pix.copiaECola || '';
+    const qr = $('pix-qr');
+    qr.hidden = !data.pix.qrBase64;
+    if (data.pix.qrBase64) qr.src = `data:image/png;base64,${data.pix.qrBase64}`;
+    if (data.referencia) {
+      $('pix-referencia').textContent = 'Pedido ' + data.referencia;
+      $('pix-referencia').hidden = false;
+    }
+    visible('pix-screen');
+  }
+
+  function falhaRetomada(mensagem) {
+    $('checkout').hidden = true;
+    fail(mensagem);
+    const link = document.createElement('a');
+    link.href = location.pathname;
+    link.textContent = 'Voltar ao checkout';
+    $('page-error').append(document.createElement('br'), link);
+  }
+
+  async function abrirPixAnterior() {
+    try {
+      const params = new URLSearchParams({ retomar, produto });
+      const resposta = await fetch('/api/status?' + params.toString(), { cache: 'no-store' });
+      if (resposta.status === 404 || resposta.status === 410) {
+        falhaRetomada('Este Pix expirou ou já não está disponível.');
+        return;
+      }
+      if (!resposta.ok) throw new Error('Retomada indisponível');
+      const data = await resposta.json();
+      $('checkout').hidden = false;
+      $('loading').hidden = true;
+      if (data.status === 'aprovado') { orderId = data.id || orderId; succeed(data); return; }
+      orderId = data.id;
+      $('copy-pix').addEventListener('click', copyPix);
+      $('back-payment').addEventListener('click', () => location.assign(location.pathname));
+      exibirPix(data);
+      startPolling();
+    } catch { falhaRetomada('Não conseguimos consultar seu Pix agora. Atualize a página para tentar novamente.'); }
+  }
+
   function startPolling() {
     clearInterval(pollTimer);
     const started = Date.now();
@@ -361,14 +402,20 @@
       try {
         const r = await fetch(`/api/status?id=${encodeURIComponent(orderId)}`, { cache: 'no-store' });
         const data = await r.json();
-        if (data.status === 'aprovado') { clearInterval(pollTimer); succeed(); }
-        else if (data.status === 'falhou') { clearInterval(pollTimer); visible('checkout-form'); paymentError('Pagamento não concluído. Você pode tentar novamente.'); }
+        if (data.status === 'aprovado') { clearInterval(pollTimer); succeed(data); }
+        else if (['falhou', 'reembolsado'].includes(data.status)) {
+          clearInterval(pollTimer);
+          if (retomar) falhaRetomada('Este Pix já não está disponível.');
+          else { visible('checkout-form'); paymentError('Pagamento não concluído. Você pode tentar novamente.'); }
+        }
       } catch { /* aguardar conexão */ }
     }, 4500);
   }
-  function succeed() {
-    if (orderId) pixel('Purchase', total(), `purchase_${orderId}`);
-    $('success-email').textContent = `E-mail: ${buyerEmail}`;
+  const reportedPurchases=new Set();
+  function succeed(data) {
+    const paid=Number(data?.valor);
+    if (orderId && (data?.metaAdsAllowed??data?.metaConsentimento)===true && Number.isFinite(paid) && paid>0 && !reportedPurchases.has(orderId) && window.PulsoConsent?.allowed()) { reportedPurchases.add(orderId); pixel('Purchase', paid, `purchase_${orderId}`); }
+    $('success-email').textContent = buyerEmail ? `E-mail: ${buyerEmail}` : '';
     $('success-phone').hidden = !buyerPhone;
     $('success-phone').textContent = buyerPhone ? `WhatsApp: ${buyerPhone}` : '';
     visible('success-screen');
@@ -382,6 +429,7 @@
 
   async function init() {
     if (!produto) { fail('Este link não corresponde a um plano. Volte à página de vendas e escolha sua oferta.'); return; }
+    if (retomar) return abrirPixAnterior();
     try {
       const params = new URLSearchParams({ p: produto });
       if (cupomLink && emailLink) {

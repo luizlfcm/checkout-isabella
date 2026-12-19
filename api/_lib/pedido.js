@@ -2,6 +2,7 @@
 // libera/remove acesso no Upstash. Idempotente — webhook, polling e retorno do
 // cartão podem chamar à vontade.
 import { createHash } from 'crypto';
+import { attemptCapi, enqueueCapi, transientMeta } from './capi-retry.js';
 import { cmd } from './redis.js';
 import { definirAcessos } from './entrega.js';
 import { mpFetch } from './mp.js';
@@ -45,11 +46,12 @@ export function statusDetalhado(order) {
 export async function registrarStatus(orderId, reg, status, detalhe = '') {
   try {
     const chave = `chk_st:${orderId}`;
-    if ((await cmd(['GET', chave])) === status) return;
+    if ((await cmd(['GET', chave])) === status) return true;
     const r = await notificarStatus(orderId, reg, itensDoPedido(reg), status, detalhe);
     if (r.enviado) await cmd(['SET', chave, status, 'EX', String(60 * 60 * 24 * 90)]);
     else if (!r.semTentar) console.warn('pedido: status não enviado ao dashboard', { orderId, status, motivo: r.motivo, http: r.status });
-  } catch (e) { console.error('pedido: registrarStatus', e?.message); }
+    return r.enviado || r.semTentar === true;
+  } catch (e) { console.error('pedido: registrarStatus', e?.message); return false; }
 }
 
 async function anotarCapi(id, info) {
@@ -57,16 +59,16 @@ async function anotarCapi(id, info) {
   try { await cmd(['SET', `chk_capi:${id}`, JSON.stringify({ ...info, quando: new Date().toISOString() }), 'EX', String(60 * 60 * 24 * 7)]); } catch (e) { /* só diagnóstico */ }
 }
 
-async function capiPurchase(reg, id) {
+async function capiPurchase(reg, id, eventTime) {
   // Exatamente o mesmo ID usado pelo Pixel do navegador (inclusive nos dois planos de receitas).
   const pixel = metaPixelId(reg.produto);
   const tok = process.env[`META_CAPI_TOKEN_${envId(reg.produto)}`] || (String(reg.produto).startsWith('receitas_') ? process.env.META_CAPI_TOKEN_RECEITAS : '') || process.env.META_CAPI_TOKEN;
-  if (!pixel || !tok) { console.warn('capi: pixel/token ausente', { produto: reg.produto, temPixel: !!pixel, temToken: !!tok }); await anotarCapi(id, { resultado: 'nao_enviado', motivo: 'pixel ou token ausente', temPixel: !!pixel, temToken: !!tok }); return; }
+  if (!pixel || !tok) { console.warn('capi: pixel/token ausente', { produto: reg.produto, temPixel: !!pixel, temToken: !!tok }); await anotarCapi(id, { resultado: 'nao_enviado', motivo: 'pixel ou token ausente', temPixel: !!pixel, temToken: !!tok }); return 'rejected'; }
   const sha = (v) => createHash('sha256').update(String(v).trim().toLowerCase()).digest('hex');
   const body = {
     data: [{
       event_name: 'Purchase',
-      event_time: Math.floor(Date.now() / 1000),
+      event_time: eventTime,
       event_id: `purchase_${id}`,
       action_source: 'website',
       event_source_url: reg.url || undefined,
@@ -86,21 +88,23 @@ async function capiPurchase(reg, id) {
   if (testCode) body.test_event_code = testCode;
   try {
     const r = await fetch(`https://graph.facebook.com/v26.0/${pixel}/events?access_token=${encodeURIComponent(tok)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000),
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { console.error('capi: Meta recusou o Purchase', { produto: reg.produto, status: r.status, erro: j?.error?.message }); await anotarCapi(id, { resultado: 'recusado', http: r.status, erro: j?.error?.message || '', produto: reg.produto, pixel }); }
+    if (!r.ok || Number(j?.events_received)!==1) { console.error('capi: Meta recusou o Purchase', { produto: reg.produto, status: r.status, erro: j?.error?.message }); await anotarCapi(id, { resultado: 'recusado', http: r.status, erro: j?.error?.message || '', produto: reg.produto, pixel }); }
     else { console.log('capi: Purchase enviado', { produto: reg.produto, recebidos: j?.events_received }); await anotarCapi(id, { resultado: 'enviado', recebidos: j?.events_received, produto: reg.produto, pixel, modoTeste: !!testCode }); }
+    return r.ok && Number(j?.events_received)===1 ? 'ok' : transientMeta(r.status,j) || r.ok ? 'retry' : 'rejected';
   } catch (e) {
     console.error('capi: falha de rede', e?.message);
     await anotarCapi(id, { resultado: 'erro_rede', erro: String(e?.message || e) });
+    return 'retry';
   }
 }
 
 // Itens do pedido para o dashboard (registros antigos, sem "itens", são recalculados).
 const itensDoPedido = (reg) => reg.itens || calcular(reg.produto, reg.bumps || [], reg.desconto === 'saida10', reg.avulso || '')?.itens || [];
 
-// Avisa o dashboard uma única vez por pedido; se falhar, libera a trava para a próxima chamada tentar de novo.
+// Marca o evento apenas depois que o dashboard confirma a gravação idempotente.
 // Guarda a origem do PRIMEIRO pedido aprovado do e-mail (só de compra pelo funil, nunca de link avulso do app) e devolve a etiqueta desta venda.
 async function origemDoCliente(orderId, reg) {
   try {
@@ -117,19 +121,22 @@ async function origemDoCliente(orderId, reg) {
   } catch (e) { return {}; }
 }
 
-async function avisarDashboard(evento, orderId, reg, chave) {
-  const trava = await cmd(['SET', chave, '1', 'NX', 'EX', String(60 * 60 * 24 * 90)]);
-  if (!trava) return;
-  const recuperada = evento === 'PURCHASE_APPROVED' && !!(await cmd(['GET', `chk_recup:${orderId}`]).catch(() => null));
-  // Venda dentro do app (link avulso) ou recompra de quem já comprou: etiqueta + origem do 1º pedido do cliente (campanha/anúncio que o trouxe).
-  let origem = {};
-  if (evento === 'PURCHASE_APPROVED') origem = await origemDoCliente(orderId, reg);
-  const r = await notificarDashboard(evento, orderId, reg, itensDoPedido(reg), { recuperada, ...origem });
-  console.log('pedido: dashboard', { orderId, evento, enviado: r.enviado, motivo: r.motivo, status: r.status });
-  if (!r.enviado && !r.semTentar) await cmd(['DEL', chave]).catch(() => {});
+async function avisarDashboard(evento, orderId, reg, chave, data) {
+  try {
+    if (await cmd(['GET', chave])) return true;
+    const recuperada = evento === 'PURCHASE_APPROVED' && !!(await cmd(['GET', `chk_recup:${orderId}`]).catch(() => null));
+    const origem = evento === 'PURCHASE_APPROVED' ? await origemDoCliente(orderId, reg) : {};
+    const r = await notificarDashboard(evento, orderId, reg, itensDoPedido(reg), { recuperada, ...origem, data });
+    console.log('pedido: dashboard', { orderId, evento, enviado: r.enviado, motivo: r.motivo, status: r.status });
+    if (r.enviado) await cmd(['SET', chave, '1', 'EX', String(60 * 60 * 24 * 90)]);
+    return r.enviado || r.semTentar === true;
+  } catch (erro) {
+    console.error('pedido: falha ao sincronizar dashboard', { orderId, evento, motivo: erro?.message });
+    return false;
+  }
 }
 
-export async function processarPedido(orderId) {
+export async function processarPedido(orderId, { repetirDashboard = false } = {}) {
   const { ok, data: order } = await mpFetch(`/v1/orders/${encodeURIComponent(orderId)}`);
   if (!ok) throw new Error(`MP order ${orderId} indisponível`);
   const status = statusSimples(order);
@@ -140,7 +147,8 @@ export async function processarPedido(orderId) {
   const produto = PRODUTOS[reg.produto];
   if (!produto) return { status, ignorado: true };
 
-  await registrarStatus(orderId, reg, statusDetalhado(order), order?.transactions?.payments?.[0]?.status_detail);
+  const statusNoDashboard = await registrarStatus(orderId, reg, statusDetalhado(order), order?.transactions?.payments?.[0]?.status_detail);
+  let eventoNoDashboard = true;
 
   if (status === 'aprovado') {
     if (ehReceitas(reg.produto)) await definirAcessoReceitas(orderId, reg, true);
@@ -149,9 +157,10 @@ export async function processarPedido(orderId) {
     console.log('pedido: aprovado, acesso liberado', { orderId, produto: reg.produto, flags: reg.flags, primeiraConfirmacao: !!primeira });
     // Links avulsos (compra de dentro do app, de quem já é aluno) não vão para a API de Conversões da Meta, para não distorcer a otimização dos anúncios (CAPI_AVULSOS=1 liga).
     // Respeitar a opção de publicidade; isso NÃO interfere na entrega dos PDFs.
-    if (primeira && (!reg.avulso || process.env.CAPI_AVULSOS === '1') &&
-        (!ehReceitas(reg.produto) || reg.metaConsentimento === true)) {
-      await capiPurchase(reg, orderId);
+    if ((!reg.avulso || process.env.CAPI_AVULSOS === '1') &&
+        (!ehReceitas(reg.produto) || (reg.metaAdsAllowed??reg.metaConsentimento) === true)) {
+      try { const result=await attemptCapi(String(orderId),reg,capiPurchase,!!primeira); if(result==='retry') await enqueueCapi(String(orderId)); }
+      catch(e){console.error('capi: fila/estado indisponível',e?.message);}
     }
     // Recuperação de vendas: cancela lembretes pendentes e registra se esta venda foi recuperada.
     if (ehReceitas(reg.produto)) {
@@ -186,7 +195,9 @@ export async function processarPedido(orderId) {
       const fila = await enfileirarWhatsApp(orderId);
       console.log('pedido: WhatsApp agendado', { orderId, ...fila });
     }
-    await avisarDashboard('PURCHASE_APPROVED', orderId, reg, `chk_dash:${orderId}`);
+    const atualizado = Date.parse(order.last_updated_date);
+    eventoNoDashboard = await avisarDashboard('PURCHASE_APPROVED', orderId, reg, `chk_dash:${orderId}`,
+      Number.isFinite(atualizado) ? new Date(atualizado).toISOString() : undefined);
   } else if (status === 'reembolsado') {
     if (ehReceitas(reg.produto)) await definirAcessoReceitas(orderId, reg, false);
     else await definirAcessos(reg.email, reg.flags, false, orderId);
@@ -199,7 +210,19 @@ export async function processarPedido(orderId) {
         if (!r.enviado) await cmd(['DEL', `chk_refmail:${orderId}`]);
       } catch (e) { console.error('email reembolso', e); await cmd(['DEL', `chk_refmail:${orderId}`]).catch(() => {}); }
     }
-    await avisarDashboard('PURCHASE_REFUNDED', orderId, reg, `chk_dashref:${orderId}`);
+    eventoNoDashboard = await avisarDashboard('PURCHASE_REFUNDED', orderId, reg, `chk_dashref:${orderId}`);
   }
-  return { status, email: reg.email };
+  // O webhook pode ser repetido pelo Mercado Pago sem bloquear a tela de sucesso do comprador.
+  if (repetirDashboard && ehReceitas(reg.produto) && (!statusNoDashboard || !eventoNoDashboard)) {
+    throw new Error('Dashboard não confirmou o evento da Pulso');
+  }
+  return { status, email: reg.email, ...(status==='aprovado' ? { valor: Number(reg.valor), metaAdsAllowed:(reg.metaAdsAllowed??reg.metaConsentimento)===true, metaConsentimento: reg.metaConsentimento===true } : {}) };
+}
+
+// Apenas a fila autenticada. Não repete entrega ou notificações.
+export async function retryCapiPurchase(id){
+  const raw=await cmd(['GET',chaveRegistro(id)]); if(!raw||!await cmd(['GET','chk_paid:'+id]))return 'done';
+  const reg=JSON.parse(raw); if((reg.avulso&&process.env.CAPI_AVULSOS!=='1')||(ehReceitas(reg.produto)&&(reg.metaAdsAllowed??reg.metaConsentimento)!==true))return 'done';
+  const {ok,data}=await mpFetch('/v1/orders/'+encodeURIComponent(id)); if(!ok)return 'retry'; if(statusSimples(data)!=='aprovado')return 'done';
+  return attemptCapi(id,reg,capiPurchase);
 }

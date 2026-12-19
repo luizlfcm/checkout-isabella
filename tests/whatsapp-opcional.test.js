@@ -14,7 +14,7 @@ test('ambos os planos: Pix e cartão sem telefone, entrega por e-mail e WhatsApp
     RECEITAS_DOWNLOAD_SECRET:'b'.repeat(64), CHECKOUT_URL:'https://checkout.test',
     EVOLUTION_API_URL:'https://evolution.test', EVOLUTION_API_KEY:'teste', EVOLUTION_INSTANCE:'teste',
     QSTASH_TOKEN:'teste', QSTASH_CURRENT_SIGNING_KEY:'teste', QSTASH_NEXT_SIGNING_KEY:'teste',
-    RECUPERACAO_RECEITAS:'0', DASHBOARD_URL:'', MP_MODO_TESTE:'0'
+    RECUPERACAO_RECEITAS:'0', DASHBOARD_URL:'', MP_MODO_TESTE:'0', VERCEL_ENV:'test'
   };
   const old = Object.fromEntries(Object.keys(config).map(k => [k,process.env[k]]));
   const original = globalThis.fetch;
@@ -32,6 +32,7 @@ test('ambos os planos: Pix e cartão sem telefone, entrega por e-mail e WhatsApp
           redis.set(key,value);return json({result:'OK'});
         }
         if(op==='DEL'){redis.delete(key);return json({result:1});}
+        if(op==='INCR'){const n=Number(redis.get(key)||0)+1;redis.set(key,n);return json({result:n});}
       }
       if(url==='https://api.mercadopago.com/v1/orders'){
         const id='ORD_TESTE_'+String(orders.size+1).padStart(4,'0');
@@ -57,13 +58,13 @@ test('ambos os planos: Pix e cartão sem telefone, entrega por e-mail e WhatsApp
         const res=await buy(plano,metodo,false,'21999999999');
         assert.equal(res.statusCode,200);
         const id=res.body.id;
-        const reg=JSON.parse(redis.get('chk_order:'+id));
+        const reg=JSON.parse(redis.get('pulso:dev:chk_order:'+id));
         assert.equal(reg.whatsapp,'');
         assert.equal(reg.whatsappAutorizado,false);
         assert.equal(reg.whatsappRecuperacaoAutorizado,false);
         if(metodo==='pix'){orders.get(id).status='processed';await processarPedido(id);}
         assert.equal((await executarEntregaWhatsApp(id)).motivo,'WhatsApp não autorizado');
-        assert.ok(redis.has('chk_receitas_access:'+id));
+        assert.ok(redis.has('pulso:dev:chk_receitas_access:'+id));
         assert.doesNotMatch(emails.at(-1).html,/Os PDFs também são enviados como documentos pelo WhatsApp/);
       }
       const antes=orders.size;
@@ -71,7 +72,7 @@ test('ambos os planos: Pix e cartão sem telefone, entrega por e-mail e WhatsApp
       assert.equal(orders.size,antes);
       const res=await buy(plano,'pix',true,'21999999999');
       assert.equal(res.statusCode,200);
-      const reg=JSON.parse(redis.get('chk_order:'+res.body.id));
+      const reg=JSON.parse(redis.get('pulso:dev:chk_order:'+res.body.id));
       assert.equal(reg.whatsapp,'5521999999999');
       assert.equal(reg.whatsappAutorizado,true);
       assert.equal(reg.whatsappRecuperacaoAutorizado,true);

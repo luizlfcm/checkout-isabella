@@ -8,7 +8,7 @@ export default async function handler(req, res) {
   if (!dados) return res.status(403).json({ error: 'Link inválido.' });
   try {
     if (!(await possuiArquivo(dados.id, dados.slug))) return res.status(403).json({ error: 'Acesso não disponível.' });
-    return res.redirect(302, assinarUrlR2(dados.slug));
+    return res.redirect(302, assinarUrlR2(dados.slug, undefined, { download: true }));
   } catch (e) {
     console.error('Baixar receitas', e?.message);
     return res.status(503).json({ error: 'Arquivo temporariamente indisponível. Tente novamente.' });
