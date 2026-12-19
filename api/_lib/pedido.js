@@ -10,7 +10,7 @@ import { notificarDashboard, notificarStatus } from './dashboard.js';
 import { enviarEntrega, enviarReembolso } from './email.js';
 import { cancelarRecuperacao } from './recuperacao.js';
 import { chaveCompradorReceitas } from './desconto-recuperacao.js';
-import { ehReceitas, definirAcessoReceitas } from './receitas.js';
+import { ehReceitas, definirAcessoReceitas, entregaWhatsAppAutorizada } from './receitas.js';
 import { enfileirarWhatsApp } from './fila-whatsapp.js';
 
 const APROVADO = ['processed', 'accredited'];
@@ -179,7 +179,7 @@ export async function processarPedido(orderId) {
         if (!r.enviado) await cmd(['DEL', `chk_mail:${orderId}`]);
       } catch (e) { console.error('email entrega', e); await cmd(['DEL', `chk_mail:${orderId}`]).catch(() => {}); }
     }
-    if (ehReceitas(reg.produto)) {
+    if (entregaWhatsAppAutorizada(reg)) {
       // A aprovação não espera a Evolution enviar até 12 PDFs. O QStash
       // persiste a tarefa, enquanto a entrega idempotente roda em outra função.
       // Falha ao colocar na fila lança erro para permitir reprocessar o pedido.

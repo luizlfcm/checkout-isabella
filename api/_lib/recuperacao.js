@@ -5,7 +5,7 @@
 import { cmd } from './redis.js';
 import { enviarRecuperacao, enviarRecuperacaoReceitas } from './email.js';
 import { gerarCupomReceitas, chaveCompradorReceitas } from './desconto-recuperacao.js';
-import { ehReceitas } from './receitas.js';
+import { ehReceitas, entregaWhatsAppAutorizada } from './receitas.js';
 import { destinoRecuperacaoWhatsApp } from './fila-whatsapp.js';
 
 const MIN = 60 * 1000;
@@ -72,7 +72,7 @@ async function agendarRecuperacaoReceitas(reg, situacao, pedidoId = '') {
       }
     }
     // A recuperação pelo WhatsApp (opt-in) independe do sucesso do Resend.
-    const whatsappOpcional = reg.whatsappRecuperacaoAutorizado === true &&
+    const whatsappOpcional = entregaWhatsAppAutorizada(reg) && reg.whatsappRecuperacaoAutorizado === true &&
       process.env.RECUPERACAO_WHATSAPP_RECEITAS === '1';
     if (!itens.length && !whatsappOpcional) {
       await cmd(['DEL', key]);

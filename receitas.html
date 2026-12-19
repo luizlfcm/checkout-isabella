@@ -9,11 +9,11 @@
   <title>Finalizar compra · 150 Almoços Fitness</title>
   <link rel="icon" href="/img/receitas/pulso-logo.png">
   <link rel="preconnect" href="https://sdk.mercadopago.com" crossorigin>
-  <link rel="stylesheet" href="/receitas.css">
+  <link rel="stylesheet" href="/receitas.css?v=wa-opcional-1">
   <link rel="stylesheet" href="/consentimento.css">
   <script src="https://sdk.mercadopago.com/js/v2" defer></script>
   <script src="/consentimento.js" defer></script>
-  <script src="/receitas.js" defer></script>
+  <script src="/receitas.js?v=wa-opcional-1" defer></script>
 </head>
 <body>
   <header class="secure-bar">
@@ -51,7 +51,7 @@
               <h2 id="order-title">150 Almoços Fitness</h2>
               <p>Conteúdo digital em PDF</p>
               <ul class="purchase-benefits">
-                <li>✓ Envio imediato após aprovação: <strong>WhatsApp e e-mail</strong></li>
+                <li>✓ Envio imediato após aprovação: <strong>e-mail</strong> · WhatsApp opcional</li>
 
               </ul>
               <strong class="product-price" id="product-price">R$ 19,99</strong>
@@ -75,12 +75,13 @@
               <input id="buyer-email" type="email" autocomplete="email" inputmode="email" maxlength="120" placeholder="seunome@email.com" required>
               <span class="field-help">Confira o endereço: você receberá os PDFs aqui.</span>
             </label>
-            <label class="field-label" for="buyer-phone">WhatsApp com DDD
-              <input id="buyer-phone" type="tel" autocomplete="tel-national" inputmode="tel" maxlength="16" placeholder="(21) 99999-9999" required>
-              <span class="field-help">Ao concluir a compra, você solicita o envio dos arquivos digitais e das informações essenciais do pedido para este WhatsApp.</span>
-            </label>
-            <label class="rec-wa-optin"><input type="checkbox" id="rec-wa-optin"><span>Autorizo a equipe Pulso a enviar <strong>um único lembrete pelo WhatsApp</strong> caso meu pagamento não seja concluído.</span></label>
-            <p class="rec-wa-privacy">Sem spam ou mensagens promocionais. Esta autorização é opcional e não interfere na entrega dos PDFs.</p>
+            <label class="rec-wa-optin"><input type="checkbox" id="rec-wa-optin" autocomplete="off" aria-controls="buyer-phone-fields"><span>Receber confirmação, acesso e um lembrete de pagamento pelo WhatsApp (opcional).</span></label>
+            <div id="buyer-phone-fields" hidden>
+              <label class="field-label" for="buyer-phone">Seu WhatsApp com DDD
+                <input id="buyer-phone" type="tel" autocomplete="tel-national" inputmode="tel" maxlength="16" placeholder="(21) 99999-9999" disabled aria-describedby="buyer-phone-privacy">
+              </label>
+              <p class="rec-wa-privacy" id="buyer-phone-privacy">🔒 Seu número será usado apenas para o pedido, acesso e um lembrete de pagamento. Sem propagandas ou spam.</p>
+            </div>
           </div>
         </section>
 
@@ -118,7 +119,7 @@
           <div class="summary-total"><span id="summary-total-label">Total a pagar</span><strong id="summary-total">R$ 19,99</strong></div>
           <p id="summary-installments" class="summary-installments" aria-live="polite" hidden></p>
           <ul class="summary-benefits">
-            <li>✓ Envio imediato após aprovação: <strong>WhatsApp e e-mail</strong></li>
+            <li>✓ Envio imediato após aprovação: <strong>e-mail</strong> · WhatsApp opcional</li>
             <li>✓ Acesso vitalício aos PDFs</li>
             <li class="benefit-guarantee">🛡️ Garantia de 7 dias · Pagamento único</li>
           </ul>
@@ -151,8 +152,8 @@
       <section id="success-screen" class="result-card" hidden>
         <span class="success-icon">✓</span><span class="eyebrow">PAGAMENTO CONFIRMADO</span>
         <h2>Seu guia está chegando! 🥗</h2>
-        <p>Seu pedido foi aprovado. Os links dos PDFs serão enviados ao e-mail e ao WhatsApp informados. Guarde as mensagens para acessar novamente.</p>
-        <div class="delivery-check"><strong id="success-email"></strong><strong id="success-phone"></strong></div>
+        <p>Seu pedido foi aprovado. Os links dos PDFs serão enviados ao e-mail informado. Se você optou pelo WhatsApp, também receberá os arquivos por lá. Guarde as mensagens para acessar novamente.</p>
+        <div class="delivery-check"><strong id="success-email"></strong><strong id="success-phone" hidden></strong></div>
         <p class="success-help">Não recebeu? Confira o spam do e-mail e fale com nosso suporte pelo botão abaixo.</p>
         <a class="help-button" href="https://wa.me/5521988784380?text=Ol%C3%A1%2C%20preciso%20de%20ajuda%20com%20meu%20pedido%20das%20150%20Receitas%20Fitness" target="_blank" rel="noopener noreferrer">Falar com o suporte</a>
       </section>

@@ -288,13 +288,20 @@
     const v = onlyDigits(e.target.value).slice(0, 11);
     e.target.value = v.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2');
   }
+  function syncWhatsApp() {
+    const autorizado = $('rec-wa-optin').checked;
+    $('buyer-phone-fields').hidden = !autorizado;
+    $('buyer-phone').disabled = !autorizado;
+    $('buyer-phone').required = autorizado;
+    if (!autorizado) $('buyer-phone').value = '';
+  }
   function validate() {
     const name = $('buyer-name').value.replace(/\s+/g, ' ').trim();
     const email = $('buyer-email').value.trim().toLowerCase();
-    const number = onlyDigits($('buyer-phone').value);
+    const number = $('rec-wa-optin').checked ? onlyDigits($('buyer-phone').value) : '';
     if (name.length < 3) { $('buyer-name').focus(); return 'Informe seu nome completo.'; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { $('buyer-email').focus(); return 'Confira o e-mail de entrega.'; }
-    if (!/^\d{10,11}$/.test(number)) { $('buyer-phone').focus(); return 'Digite seu WhatsApp com DDD.'; }
+    if ($('rec-wa-optin').checked && !/^\d{10,11}$/.test(number)) { $('buyer-phone').focus(); return 'Digite seu WhatsApp com DDD.'; }
     if (metodo === 'card' && (!cardFields || !paymentMethodId || !$('card-name').value.trim() || onlyDigits($('card-cpf').value).length !== 11)) {
       return 'Preencha os dados do cartão e o CPF do titular.';
     }
@@ -315,6 +322,7 @@
     showSummary();
     const body = {
       produto, nome: $('buyer-name').value.trim(), email: buyerEmail, whatsapp: buyerPhone,
+      whatsappAutorizado: $('rec-wa-optin').checked,
       whatsappRecuperacaoAutorizado: $('rec-wa-optin').checked,
       ...(cfg.cupomAtivo ? { cupom: cupomLink } : {}),
       metodo, bumps: [...selected], tentativa: retryKey,
@@ -361,7 +369,8 @@
   function succeed() {
     if (orderId) pixel('Purchase', total(), `purchase_${orderId}`);
     $('success-email').textContent = `E-mail: ${buyerEmail}`;
-    $('success-phone').textContent = `WhatsApp: ${$('buyer-phone').value}`;
+    $('success-phone').hidden = !buyerPhone;
+    $('success-phone').textContent = buyerPhone ? `WhatsApp: ${buyerPhone}` : '';
     visible('success-screen');
   }
   async function copyPix() {
@@ -397,7 +406,9 @@
     document.title = `${cfg.produto.nome} · Finalizar compra`;
     $('buyer-email').value = emailLink;
     $('buyer-name').value = (query.get('nome') || '').slice(0, 65);
-    $('buyer-phone').value = (query.get('whatsapp') || '').replace(/\D/g, '').slice(0, 11);
+    $('rec-wa-optin').checked = false;
+    syncWhatsApp();
+    $('rec-wa-optin').addEventListener('change', syncWhatsApp);
     renderBumps(); showSummary(); initPixel();
     $('method-pix').addEventListener('click', () => setMethod('pix'));
     $('method-card').addEventListener('click', () => setMethod('card'));

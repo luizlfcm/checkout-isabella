@@ -38,8 +38,10 @@ export default async function handler(req, res) {
   // Nome: o digitado no passo 1; se vazio, o do cartão. Limpo e com iniciais maiúsculas.
   const nomeBruto = String(b.nome || (b.card && b.card.nome) || '').replace(/[^\p{L}\s'.-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
   const nome = nomeBruto.toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, c) => a + c.toUpperCase());
+  // Somente a opção expressa permite registrar o número e disparar mensagens.
+  const whatsappAutorizado = ehReceitas(b.produto) && b.whatsappAutorizado === true;
   let whatsapp = '';
-  if (ehReceitas(b.produto)) {
+  if (whatsappAutorizado) {
     const n = String(b.whatsapp || '').replace(/\D/g, '');
     if (!/^\d{10,11}$/.test(n)) return res.status(400).json({ error: 'Confira o WhatsApp com DDD.' });
     whatsapp = `55${n}`;
@@ -107,12 +109,14 @@ export default async function handler(req, res) {
   }
   // iOS / navegador do Instagram nem sempre grava o cookie _fbc: reconstrói a partir do fbclid.
   const fbcFinal = adsAllowed ? (b.fbc || (atrib.fbclid ? `fb.1.${Date.now()}.${atrib.fbclid}` : '')) : '';
-  const recWhatsAutorizado = ehReceitas(b.produto) && b.whatsappRecuperacaoAutorizado === true;
+  const recWhatsAutorizado = whatsappAutorizado && b.whatsappRecuperacaoAutorizado === true;
   const reg = {
-    atrib, whatsapp, whatsappRecuperacaoAutorizado: recWhatsAutorizado,
-    // Auditoria: texto exato e momento da escolha. Não cria nova caixa no checkout.
+    atrib, whatsapp, whatsappAutorizado, whatsappRecuperacaoAutorizado: recWhatsAutorizado,
+    // Auditoria: texto exato e momento da escolha.
+    whatsappAutorizacaoTexto: whatsappAutorizado ? 'Receber confirmação, acesso e um lembrete de pagamento pelo WhatsApp (opcional).' : '',
+    whatsappAutorizacaoEm: whatsappAutorizado ? new Date().toISOString() : '',
     whatsappRecuperacaoTexto: recWhatsAutorizado
-      ? 'Autorizo a equipe Pulso a enviar um único lembrete pelo WhatsApp caso meu pagamento não seja concluído.' : '',
+      ? 'Receber confirmação, acesso e um lembrete de pagamento pelo WhatsApp (opcional).' : '',
     whatsappRecuperacaoEm: recWhatsAutorizado ? new Date().toISOString() : '',
     metaConsentimento: ehReceitas(b.produto) && b.metaConsentimento === true,
     produto: String(b.produto), avulso: calc.avulso ? calc.avulso.id : '', email, nome, flags: calc.flags, bumps: calc.bumps, itens: calc.itens, valor: calc.valor, metodo, parcelas, desconto: calc.descontoRecuperacao ? 'recuperacao15' : calc.saida ? 'saida10' : '',

@@ -31,6 +31,13 @@ export function ehReceitas(produto) {
   return produto === 'receitas_essencial' || produto === 'receitas_premium';
 }
 
+// Pedidos existentes (anteriores ao opt-in combinado) já solicitavam a entrega
+// por WhatsApp. Novos pedidos registram a escolha explícita, inclusive false.
+export function entregaWhatsAppAutorizada(reg) {
+  return ehReceitas(reg.produto) && reg.whatsappAutorizado !== false &&
+    /^55\d{10,11}$/.test(String(reg.whatsapp || '').replace(/\D/g, ''));
+}
+
 export function arquivosDaCompra(produto, bumpIds = []) {
   if (!ehReceitas(produto)) return [];
   const slugs = ['receitas150', 'substituicoes', 'lista'];
@@ -197,6 +204,7 @@ async function postarEvolution(host, instance, key, rota, corpo) {
 }
 
 export async function enviarWhatsAppReceitas(reg, orderId, { aguardar = aguardarEnvio, acessoAtivo } = {}) {
+  if (!entregaWhatsAppAutorizada(reg)) return { enviado: false, motivo: 'WhatsApp não autorizado' };
   const host = String(process.env.EVOLUTION_API_URL || '').replace(/\/$/, '');
   const instance = String(process.env.EVOLUTION_INSTANCE || '');
   const key = process.env.EVOLUTION_API_KEY;
