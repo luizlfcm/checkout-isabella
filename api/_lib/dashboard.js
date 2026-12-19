@@ -34,7 +34,7 @@ export function notificarDashboard(evento, orderId, reg, itens, extra = {}) {
   return enviar({
     evento, pedido: orderId, produto: reg.produto, itens, email: reg.email, nome: reg.nome || '', metodo: reg.metodo || 'pix',
     valor: Number(reg.valor), parcelas: reg.parcelas || 1, criadoEm: reg.criadoEm,
-    data: extra.data || new Date().toISOString(), recuperada: !!extra.recuperada, atrib: reg.atrib || {},
+    data: extra.data || new Date().toISOString(), recuperada: !!extra.recuperada, atrib: reg.atrib || {}, atribRecuperacao: reg.atribRecuperacao || {},
     tipoApp: extra.tipoApp || '', recompra: !!extra.recompra, atribCliente: extra.atribCliente || {},
   });
 }
@@ -50,6 +50,6 @@ export function notificarStatus(orderId, reg, itens, status, detalhe = '') {
     evento: 'ORDER_STATUS', pedido: orderId, status, detalhe: String(detalhe || '').slice(0, 80),
     produto: reg.produto, itens, valor: Number(reg.valor), parcelas: reg.parcelas || 1,
     email: reg.email, nome: reg.nome || '', metodo: reg.metodo || 'pix',
-    criadoEm: reg.criadoEm || new Date().toISOString(), data: new Date().toISOString(), atrib: reg.atrib || {},
+    criadoEm: reg.criadoEm || new Date().toISOString(), data: new Date().toISOString(), atrib: reg.atrib || {}, atribRecuperacao: reg.atribRecuperacao || {},
   }, 2500);
 }

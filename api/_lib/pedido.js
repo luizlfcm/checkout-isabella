@@ -12,7 +12,8 @@ import { enviarEntrega, enviarReembolso } from './email.js';
 import { cancelarRecuperacao } from './recuperacao.js';
 import { chaveCompradorReceitas } from './desconto-recuperacao.js';
 import { ehReceitas, definirAcessoReceitas, entregaWhatsAppAutorizada } from './receitas.js';
-import { enfileirarWhatsApp } from './fila-whatsapp.js';
+import { enfileirarWhatsApp, enfileirarTarefaPedido } from './fila-whatsapp.js';
+import { entregarEmailPedido } from './email-pedido.js';
 
 const APROVADO = ['processed', 'accredited'];
 const REEMBOLSO = ['refunded', 'charged_back', 'chargeback']; // reembolso parcial NÃO remove acesso
@@ -124,7 +125,7 @@ async function origemDoCliente(orderId, reg) {
 async function avisarDashboard(evento, orderId, reg, chave, data) {
   try {
     if (await cmd(['GET', chave])) return true;
-    const recuperada = evento === 'PURCHASE_APPROVED' && !!(await cmd(['GET', `chk_recup:${orderId}`]).catch(() => null));
+    const recuperada = evento === 'PURCHASE_APPROVED' && (!!reg.atribRecuperacao?.utm_source || !!(await cmd(['GET', `chk_recup:${orderId}`]).catch(() => null)));
     const origem = evento === 'PURCHASE_APPROVED' ? await origemDoCliente(orderId, reg) : {};
     const r = await notificarDashboard(evento, orderId, reg, itensDoPedido(reg), { recuperada, ...origem, data });
     console.log('pedido: dashboard', { orderId, evento, enviado: r.enviado, motivo: r.motivo, status: r.status });
@@ -149,6 +150,7 @@ export async function processarPedido(orderId, { repetirDashboard = false } = {}
 
   const statusNoDashboard = await registrarStatus(orderId, reg, statusDetalhado(order), order?.transactions?.payments?.[0]?.status_detail);
   let eventoNoDashboard = true;
+  let emailSemFila = false;
 
   if (status === 'aprovado') {
     if (ehReceitas(reg.produto)) await definirAcessoReceitas(orderId, reg, true);
@@ -180,6 +182,15 @@ export async function processarPedido(orderId, { repetirDashboard = false } = {}
       }
     }
     // E-mail de entrega: uma única vez por pedido; se falhar, libera a trava para tentar de novo.
+    if (ehReceitas(reg.produto)) {
+      let entregue;
+      try { entregue = await entregarEmailPedido(orderId, reg); }
+      catch { entregue = { ok: false }; }
+      if (!entregue.ok) {
+        try { await enfileirarTarefaPedido(orderId, 'email'); }
+        catch (e) { emailSemFila = true; console.error('pedido: não foi possível agendar reenvio de e-mail', { orderId, erro:e?.message }); }
+      }
+    } else {
     const mailTrava = await cmd(['SET', `chk_mail:${orderId}`, '1', 'NX', 'EX', String(60 * 60 * 24 * 90)]);
     if (mailTrava) {
       try {
@@ -187,6 +198,7 @@ export async function processarPedido(orderId, { repetirDashboard = false } = {}
         console.log('pedido: e-mail de entrega', { orderId, enviado: r.enviado, motivo: r.motivo });
         if (!r.enviado) await cmd(['DEL', `chk_mail:${orderId}`]);
       } catch (e) { console.error('email entrega', e); await cmd(['DEL', `chk_mail:${orderId}`]).catch(() => {}); }
+    }
     }
     if (entregaWhatsAppAutorizada(reg)) {
       // A aprovação não espera a Evolution enviar até 12 PDFs. O QStash
@@ -213,8 +225,8 @@ export async function processarPedido(orderId, { repetirDashboard = false } = {}
     eventoNoDashboard = await avisarDashboard('PURCHASE_REFUNDED', orderId, reg, `chk_dashref:${orderId}`);
   }
   // O webhook pode ser repetido pelo Mercado Pago sem bloquear a tela de sucesso do comprador.
-  if (repetirDashboard && ehReceitas(reg.produto) && (!statusNoDashboard || !eventoNoDashboard)) {
-    throw new Error('Dashboard não confirmou o evento da Pulso');
+  if (repetirDashboard && ehReceitas(reg.produto) && (!statusNoDashboard || !eventoNoDashboard || emailSemFila)) {
+    throw new Error('Dashboard ou fila de e-mail não confirmou o evento da Pulso');
   }
   return { status, email: reg.email, ...(status==='aprovado' ? { valor: Number(reg.valor), metaAdsAllowed:(reg.metaAdsAllowed??reg.metaConsentimento)===true, metaConsentimento: reg.metaConsentimento===true } : {}) };
 }

@@ -10,6 +10,8 @@ import { validarCupomReceitas, aplicarCupomReceitas, chaveCompradorReceitas } fr
 import { cmd } from './_lib/redis.js';
 import { enfileirarAvisoReceitas } from './_lib/fila-whatsapp.js';
 import { AUTORIZACAO_WHATSAPP_PEDIDO, registrarDadosPixPedido } from './_lib/pedido-pix.js';
+import { atribuirPedidoReceitas } from './_lib/atribuicao.js';
+import { enfileirarTarefaPedido } from './_lib/fila-whatsapp.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -111,9 +113,10 @@ export default async function handler(req, res) {
   }
   // iOS / navegador do Instagram nem sempre grava o cookie _fbc: reconstrói a partir do fbclid.
   const fbcFinal = adsAllowed ? (b.fbc || (atrib.fbclid ? `fb.1.${Date.now()}.${atrib.fbclid}` : '')) : '';
+  const atribuicao = ehReceitas(b.produto) ? await atribuirPedidoReceitas(email, atrib, adsAllowed) : { atrib };
   const recWhatsAutorizado = whatsappAutorizado && b.whatsappRecuperacaoAutorizado === true;
   const reg = {
-    atrib, whatsapp, whatsappAutorizado, whatsappRecuperacaoAutorizado: recWhatsAutorizado,
+    ...atribuicao, whatsapp, whatsappAutorizado, whatsappRecuperacaoAutorizado: recWhatsAutorizado,
     whatsappPedidoAutorizado: whatsappAutorizado,
     // Auditoria: texto exato e momento da escolha.
     whatsappAutorizacaoTexto: whatsappAutorizado ? AUTORIZACAO_WHATSAPP_PEDIDO : '',
@@ -140,7 +143,14 @@ export default async function handler(req, res) {
 
   const pay = data.transactions?.payments?.[0] || {};
   const st = statusSimples(data);
-  await registrarStatus(data.id, reg, statusDetalhado(data), pay.status_detail); // aba "Checkout" do dashboard
+  // A fila durável cuida do dashboard, confirmação e recuperação do Pix.
+  // Só cai no caminho legado se a publicação falhar (não perder o pedido).
+  let pendenciaAgendada = false;
+  if (ehReceitas(reg.produto) && metodo === 'pix' && st === 'pendente' && process.env.VERCEL_ENV === 'production') {
+    try { await enfileirarTarefaPedido(data.id, 'pendencia'); pendenciaAgendada = true; }
+    catch (e) { console.error('pedido Pulso: fila de pendência indisponível; usando contingência', e?.message); }
+  }
+  if (!pendenciaAgendada) await registrarStatus(data.id, reg, statusDetalhado(data), pay.status_detail);
 
   if (metodo === 'card') {
     if (st === 'aprovado') {
@@ -155,9 +165,9 @@ export default async function handler(req, res) {
   }
 
   const pm = pay.payment_method || {};
-  const tarefas = !ehReceitas(reg.produto) || st === 'pendente'
+  const tarefas = !pendenciaAgendada && (!ehReceitas(reg.produto) || st === 'pendente')
     ? [agendarRecuperacao(reg, 'pix', pm.qr_code || '', data.id)] : [];
-  if (ehReceitas(reg.produto) && st === 'pendente' && (pm.qr_code || reg.pixPedido.link)) {
+  if (!pendenciaAgendada && ehReceitas(reg.produto) && st === 'pendente' && (pm.qr_code || reg.pixPedido.link)) {
     tarefas.push(enfileirarAvisoReceitas(data.id, 'confirmacao').catch(erro =>
       console.error('pedido Pulso: falha ao agendar confirmação', erro?.message)));
   }

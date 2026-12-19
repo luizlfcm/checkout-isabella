@@ -134,3 +134,32 @@ export async function enfileirarWhatsApp(id) {
     throw e;
   }
 }
+
+// Tarefas de pedido independentes: identificador interno, sem dados do comprador.
+// Uma reserva Redis protege publicações concorrentes; QStash também deduplica.
+export function destinoTarefaPedido(id, tipo) {
+  if (!['pendencia','email'].includes(tipo)) throw new Error('Tarefa inválida');
+  return destinoWhatsApp(id) + '/' + tipo;
+}
+export async function enfileirarTarefaPedido(id, tipo) {
+  const destino = destinoTarefaPedido(id, tipo);
+  const token = String(process.env.QSTASH_TOKEN || '').trim();
+  if (!token || !process.env.QSTASH_CURRENT_SIGNING_KEY || !process.env.QSTASH_NEXT_SIGNING_KEY) throw new Error('QStash indisponível');
+  const chave = 'chk_tarefa_fila:' + tipo + ':' + id;
+  if (await cmd(['SET', chave, 'reservando', 'NX', 'EX', '15']) !== 'OK') {
+    const estado = await cmd(['GET', chave]);
+    if (estado === 'agendado') return;
+    throw new Error('Publicação da tarefa ainda não confirmada');
+  }
+  try {
+    const r = await fetch(publicacaoQStash(destino), {
+      method: 'POST', headers: {
+        Authorization: 'Bearer ' + token, 'Content-Type': 'text/plain',
+        'Upstash-Method': 'POST', 'Upstash-Retries': '5',
+        'Upstash-Timeout': '120s', 'Upstash-Deduplication-Id': 'pulso-tarefa-' + tipo + '-' + id,
+      }, body: '', signal: AbortSignal.timeout(3500),
+    });
+    if (!r.ok) throw new Error('QStash HTTP ' + r.status);
+    await cmd(['SET', chave, 'agendado', 'EX', '7200']);
+  } catch (e) { await cmd(['DEL', chave]).catch(() => {}); throw e; }
+}
