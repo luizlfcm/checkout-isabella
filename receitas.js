@@ -185,21 +185,36 @@
     if (metodo === 'card') mountCardFields();
   }
 
+  // Pix não depende do SDK de cartão. Carrega apenas quando o cliente escolhe cartão.
+  let sdkPromise = null;
   function sdkReady() {
-    return new Promise((resolve) => {
-      if (window.MercadoPago) return resolve(true);
-      const start = Date.now();
-      const id = setInterval(() => {
-        if (window.MercadoPago || Date.now() - start > 12000) { clearInterval(id); resolve(!!window.MercadoPago); }
-      }, 180);
+    if (window.MercadoPago) return Promise.resolve(true);
+    if (sdkPromise) return sdkPromise;
+    sdkPromise = new Promise((resolve) => {
+      const script = document.createElement('script');
+      script.src = 'https://sdk.mercadopago.com/js/v2';
+      script.async = true;
+      let finished = false;
+      const finish = (ready) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        if (!ready) { script.remove(); sdkPromise = null; }
+        resolve(ready);
+      };
+      const timer = setTimeout(() => finish(false), 12000);
+      script.onload = () => finish(!!window.MercadoPago);
+      script.onerror = () => finish(false);
+      document.head.appendChild(script);
     });
+    return sdkPromise;
   }
   async function mountCardFields() {
     if (cardFields || cardMounting || !cfg.publicKey) return;
     cardMounting = true;
     const ready = await sdkReady();
-    if (!ready) { cardMounting = false; paymentError('Não foi possível carregar os campos do cartão. Use Pix ou atualize a página.'); return; }
-    if (cardFields) { cardMounting = false; return; }
+    if (!ready) { cardMounting = false; if (metodo === 'card') paymentError('Não foi possível carregar os campos do cartão. Use Pix ou selecione cartão novamente para tentar.'); return; }
+    if (cardFields || metodo !== 'card') { cardMounting = false; return; }
     try {
       mp = new window.MercadoPago(cfg.publicKey, { locale: 'pt-BR' });
       const style = { color: '#162c3e', fontSize: '16px', placeholderColor: '#96a3b1' };

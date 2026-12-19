@@ -6,6 +6,14 @@
   },
   "rewrites": [
     {
+      "source": "/api/processar-entrega/:pedido/email",
+      "destination": "/api/processar-entrega?pedido=:pedido&tarefa=email"
+    },
+    {
+      "source": "/api/processar-entrega/:pedido/pendencia",
+      "destination": "/api/processar-entrega?pedido=:pedido&tarefa=pendencia"
+    },
+    {
       "source": "/api/processar-entrega/:pedido/confirmacao",
       "destination": "/api/processar-entrega?pedido=:pedido&confirmacao=1"
     },

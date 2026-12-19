@@ -46,7 +46,7 @@ async function resend(to, subject, html, text, agendarEm = '', replyTo = CONTATO
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(idempotencia ? { 'Idempotency-Key': idempotencia } : {}) },
-    body: JSON.stringify(body),
+    body: JSON.stringify(body), signal: AbortSignal.timeout(12000),
   });
   if (!r.ok) { console.error('resend falhou', r.status, await r.text().catch(() => '')); return { enviado: false, motivo: `HTTP ${r.status}` }; }
   const j = await r.json().catch(() => ({}));
@@ -189,7 +189,7 @@ async function enviarEntregaReceitas(reg,orderId) {
   const texto=`Olá${primeiro?', '+primeiro:''}!\n${teste?'TESTE TÉCNICO. Nenhuma compra ou cobrança foi realizada.':'Seu pagamento foi confirmado.'}\n${titulo} — ${links.length} PDFs disponíveis.\n\n${links.map(a=>`${a.nome}\n${a.url}`).join('\n\n')}\n\n${teste?'Links de teste expiram em 48 horas.':'Guarde este e-mail para acessar seus materiais.'}\nSuporte: suporte@isabellabianchi.com.br`;
   return resend(reg.email,`${teste?'[TESTE] ':''}${titulo} — seus materiais estão liberados`,
     molduraReceitas(teste?'Entrega de teste: materiais disponíveis':'Seus materiais estão liberados!',miolo,{teste}),
-    texto,'','suporte@isabellabianchi.com.br',anexosMarcaPulso());
+    texto,'','suporte@isabellabianchi.com.br',anexosMarcaPulso(), 'pulso-entrega-' + orderId);
 }
 
 export async function enviarEntrega(reg, orderId = '') {

@@ -1,12 +1,14 @@
 // Destino interno da fila QStash. Não é endpoint público de reenvio:
 // cada chamada precisa do JWT HS256 assinado pela própria Upstash.
 import { cmd } from './_lib/redis.js';
-import { chaveRegistro, statusSimples } from './_lib/pedido.js';
+import { chaveRegistro, statusSimples, statusDetalhado, registrarStatus, processarPedido } from './_lib/pedido.js';
+import { entregarEmailPedido } from './_lib/email-pedido.js';
+import { agendarRecuperacao } from './_lib/recuperacao.js';
 import { mpFetch } from './_lib/mp.js';
 import { chaveParar } from './_lib/recuperacao.js';
 import { chaveCompradorReceitas } from './_lib/desconto-recuperacao.js';
 import { ehReceitas, enviarWhatsAppReceitas, possuiArquivo, entregaWhatsAppAutorizada } from './_lib/receitas.js';
-import { assinaturaQStashValida, destinoWhatsApp, destinoRecuperacaoWhatsApp, destinoConfirmacaoPix, enviarTextoWhatsApp } from './_lib/fila-whatsapp.js';
+import { assinaturaQStashValida, destinoWhatsApp, destinoRecuperacaoWhatsApp, destinoConfirmacaoPix, enviarTextoWhatsApp, destinoTarefaPedido, enfileirarAvisoReceitas } from './_lib/fila-whatsapp.js';
 import { enviarConfirmacaoPix } from './_lib/email.js';
 import { mensagemPedidoPix } from './_lib/pedido-pix.js';
 
@@ -124,6 +126,36 @@ export async function executarLembreteWhatsAppReceitas(id) {
   }
 }
 
+export async function executarPendenciaPix(id) {
+  const raw = await cmd(['GET', chaveRegistro(id)]);
+  if (!raw) return { ok:false, motivo:'pedido não encontrado' };
+  const reg = JSON.parse(raw);
+  if (!ehReceitas(reg.produto) || reg.metodo !== 'pix' || reg.testeEntrega === true) return { ok:true };
+  const pagamento = await mpFetch('/v1/orders/' + encodeURIComponent(id));
+  if (!pagamento.ok) return { ok:false, motivo:'Mercado Pago indisponível' };
+  const order = pagamento.data;
+  if (statusSimples(order) !== 'pendente') {
+    await processarPedido(id, { repetirDashboard:true });
+    return { ok:true };
+  }
+  const registrado = await registrarStatus(id, reg, statusDetalhado(order), order.transactions?.payments?.[0]?.status_detail);
+  const pm = order.transactions?.payments?.[0]?.payment_method || {};
+  await agendarRecuperacao(reg, 'pix', pm.qr_code || '', id);
+  if (pm.qr_code || reg.pixPedido?.link) await enfileirarAvisoReceitas(id, 'confirmacao');
+  return { ok:registrado, motivo: registrado ? 'pendência processada' : 'dashboard pendente' };
+}
+
+export async function executarReenvioEmail(id) {
+  const raw = await cmd(['GET', chaveRegistro(id)]);
+  if (!raw) return { ok:false, motivo:'pedido não encontrado' };
+  const reg = JSON.parse(raw);
+  if (!ehReceitas(reg.produto) || reg.testeEntrega === true) return { ok:true };
+  const pagamento = await mpFetch('/v1/orders/' + encodeURIComponent(id));
+  if (!pagamento.ok) return { ok:false, motivo:'Mercado Pago indisponível' };
+  if (statusSimples(pagamento.data) !== 'aprovado') return { ok:true, motivo:'pagamento não aprovado' };
+  return entregarEmailPedido(id, reg);
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -132,7 +164,10 @@ export default async function handler(req, res) {
   const id = typeof req.query?.pedido === 'string' ? req.query.pedido : '';
   const lembrete = req.query?.recuperacao === '1';
   const confirmacao = req.query?.confirmacao === '1';
-  const tarefa = confirmacao
+  const extra = req.query?.tarefa;
+  const tarefa = extra === 'pendencia' || extra === 'email'
+    ? { gerarDestino: id => destinoTarefaPedido(id, extra), executar: extra === 'pendencia' ? executarPendenciaPix : executarReenvioEmail, log: extra }
+    : confirmacao
     ? { gerarDestino: destinoConfirmacaoPix, executar: executarConfirmacaoPix, log: 'confirmação Pix' }
     : lembrete
       ? { gerarDestino: destinoRecuperacaoWhatsApp, executar: executarLembreteWhatsAppReceitas, log: 'lembrete único de recuperação' }
