@@ -19,10 +19,8 @@ const restore = (old) => Object.entries(old).forEach(([k, v]) => (v == null ? de
 test('pré-tráfego: consentimento exato, um único WhatsApp após 60min', () => {
   const html = readFileSync(new URL('../receitas.html', import.meta.url), 'utf8');
   const script = readFileSync(new URL('../api/_lib/recuperacao.js', import.meta.url), 'utf8');
-  assert.match(html, /Autorizo a equipe Pulso a enviar/);
-  assert.match(html, /um único lembrete pelo WhatsApp/);
-  assert.match(html, /caso meu pagamento não seja concluído/);
-  assert.match(html, /Sem spam ou mensagens promocionais/);
+  assert.match(html, /Receber confirmação, acesso e um lembrete de pagamento pelo WhatsApp \(opcional\)/);
+  assert.match(html, /Sem propagandas ou spam/);
   assert.match(html, /id="rec-wa-optin"/);
   assert.doesNotMatch(html, /id="rec-wa-optin"[^>]*checked/);
   assert.match(script, /'Upstash-Delay': '3600s'/);
@@ -50,7 +48,7 @@ test('privacidade: preferências publicitárias não bloqueiam pagamento nem ent
   const css = readFileSync(new URL('../consentimento.css', import.meta.url), 'utf8');
   assert.match(html, /src="\/consentimento\.js"/);
   assert.match(html, /Preferências de cookies/);
-  assert.match(html, /Autorizo a equipe Pulso a enviar/);
+  assert.match(html, /Receber confirmação, acesso e um lembrete de pagamento pelo WhatsApp/);
   assert.match(consentJs, /data-privacy="nao"/);
   assert.match(consentJs, /data-privacy="sim"/);
   assert.match(consentJs, /Domain=\.isabellabianchi\.com\.br/);
@@ -194,7 +192,7 @@ test('recuperação Pulso: e-mails com diferentes abordagens, link correto e val
   const old = keep(['RECUPERACAO_DESCONTO_SECRET']);
   try {
     process.env.RECUPERACAO_DESCONTO_SECRET = 'segredo-local-de-teste-nao-produção';
-    const agora = Date.UTC(2026,11,4,12);
+    const agora = Date.now(); // O cupom precisa estar válido no momento da execução.
     const reg = { produto:'receitas_premium', nome:'Ana Teste', email:'ana@exemplo.com', metodo:'pix', valor:'29.90' };
     const cupom = gerarCupomReceitas(reg.produto, reg.email, agora);
     const antes = prepararRecuperacaoReceitas(reg, 'rec30');
@@ -600,7 +598,7 @@ test('os dois planos compartilham a copy de entrega imediata e a garantia destac
   const html = readFileSync(new URL('../receitas.html', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../receitas.css', import.meta.url), 'utf8');
   assert.match(html, /Envio imediato após aprovação:/g);
-  assert.match(html, /WhatsApp e e-mail/g);
+  assert.match(html, /e-mail<\/strong> · WhatsApp opcional/g);
   assert.match(html, /Acesso vitalício aos PDFs/g);
   assert.match(html, /Garantia de 7 dias/g);
   assert.match(html, /Pagamento único/g);

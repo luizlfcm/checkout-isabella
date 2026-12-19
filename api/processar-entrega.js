@@ -5,7 +5,7 @@ import { chaveRegistro, statusSimples } from './_lib/pedido.js';
 import { mpFetch } from './_lib/mp.js';
 import { chaveParar } from './_lib/recuperacao.js';
 import { chaveCompradorReceitas } from './_lib/desconto-recuperacao.js';
-import { ehReceitas, enviarWhatsAppReceitas, possuiArquivo } from './_lib/receitas.js';
+import { ehReceitas, enviarWhatsAppReceitas, possuiArquivo, entregaWhatsAppAutorizada } from './_lib/receitas.js';
 import { assinaturaQStashValida, destinoWhatsApp, destinoRecuperacaoWhatsApp } from './_lib/fila-whatsapp.js';
 
 const PRAZO_CONCLUIDO = String(60 * 60 * 24 * 90);
@@ -15,6 +15,8 @@ export async function executarEntregaWhatsApp(id, { aguardar } = {}) {
   if (!raw) return { ok: false, motivo: 'pedido não encontrado para reprocessamento' };
   const reg = JSON.parse(raw);
   if (!ehReceitas(reg.produto) || reg.testeEntrega === true) return { ok: true, motivo: 'fora da entrega de vendas' };
+
+  if (!entregaWhatsAppAutorizada(reg)) return { ok: true, motivo: 'WhatsApp não autorizado' };
 
   // Nenhum acesso é liberado por esta função. Só envia depois da confirmação
   // gravada pelo processamento da compra e enquanto o direito estiver ativo.
@@ -50,7 +52,7 @@ export async function executarLembreteWhatsAppReceitas(id) {
   const raw = await cmd(['GET', chaveRegistro(id)]);
   if (!raw) return { ok: true, motivo: 'pedido inexistente' };
   const reg = JSON.parse(raw);
-  if (!ehReceitas(reg.produto) || reg.whatsappRecuperacaoAutorizado !== true) return { ok: true, motivo: 'sem autorização' };
+  if (!entregaWhatsAppAutorizada(reg) || reg.whatsappRecuperacaoAutorizado !== true) return { ok: true, motivo: 'sem autorização' };
   if (await cmd(['GET', 'chk_paid:' + id])) return { ok: true, motivo: 'já pago' };
   if (await cmd(['GET', chaveCompradorReceitas('receitas_essencial', reg.email)])) return { ok: true, motivo: 'cliente já comprou' };
   if (await cmd(['GET', chaveCompradorReceitas('receitas_premium', reg.email)])) return { ok: true, motivo: 'cliente já comprou' };
