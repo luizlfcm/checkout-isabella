@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PRODUTOS, calcular } from '../api/_lib/produtos.js';
-import { ARQUIVOS, arquivosDaCompra, entregaPronta, chaveObjetoR2, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas, urlDocumentoWhatsApp, enviarWhatsAppReceitas } from '../api/_lib/receitas.js';
+import { ARQUIVOS, arquivosDaCompra, entregaPronta, chaveObjetoR2, tokenArquivo, decodificarToken, assinarUrlR2, mensagemWhatsAppReceitas, enviarWhatsAppReceitas } from '../api/_lib/receitas.js';
 import pagar from '../api/pagar.js';
 import { limiteParcelas } from '../api/_lib/parcelamento.js';
 import { gerarCupomReceitas, validarCupomReceitas, aplicarCupomReceitas, precoRecuperado } from '../api/_lib/desconto-recuperacao.js';
@@ -16,14 +16,15 @@ import webhook from '../api/mp-webhook.js';
 const keep = (keys) => Object.fromEntries(keys.map((k) => [k, process.env[k]]));
 const restore = (old) => Object.entries(old).forEach(([k, v]) => (v == null ? delete process.env[k] : process.env[k] = v));
 
-test('pré-tráfego: consentimento exato, um único WhatsApp após 60min', () => {
+test('pré-tráfego: consentimento para o pedido e um único lembrete após 30 min', () => {
   const html = readFileSync(new URL('../receitas.html', import.meta.url), 'utf8');
   const script = readFileSync(new URL('../api/_lib/recuperacao.js', import.meta.url), 'utf8');
+  const fila = readFileSync(new URL('../api/_lib/fila-whatsapp.js', import.meta.url), 'utf8');
   assert.match(html, /Receber confirmação, acesso e um lembrete de pagamento pelo WhatsApp \(opcional\)/);
   assert.match(html, /Sem propagandas ou spam/);
   assert.match(html, /id="rec-wa-optin"/);
   assert.doesNotMatch(html, /id="rec-wa-optin"[^>]*checked/);
-  assert.match(script, /'Upstash-Delay': '3600s'/);
+  assert.match(fila, /atrasoSegundos = 1800/);
   assert.match(script, /30 \* MIN/);
   assert.match(script, /6 \* 60 \* MIN/);
   assert.match(script, /24 \* 60 \* MIN/);
@@ -46,17 +47,17 @@ test('privacidade: preferências publicitárias não bloqueiam pagamento nem ent
   const pagarJs = readFileSync(new URL('../api/pagar.js', import.meta.url), 'utf8');
   const pedidoJs = readFileSync(new URL('../api/_lib/pedido.js', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../consentimento.css', import.meta.url), 'utf8');
-  assert.match(html, /src="\/consentimento\.js"/);
+  assert.match(html, /src="\/consentimento\.js\?v=2"/);
   assert.match(html, /Preferências de cookies/);
   assert.match(html, /Receber confirmação, acesso e um lembrete de pagamento pelo WhatsApp/);
-  assert.match(consentJs, /data-privacy="nao"/);
-  assert.match(consentJs, /data-privacy="sim"/);
+  assert.match(consentJs, /choice!=='nao'/);
+  assert.match(consentJs, /pulso-privacy-toggle/);
   assert.match(consentJs, /Domain=\.isabellabianchi\.com\.br/);
   assert.match(css, /max-width:600px/);
   assert.match(checkoutJs, /!window\.PulsoConsent\?\.allowed\(\)/);
-  assert.match(checkoutJs, /metaConsentimento: window\.PulsoConsent\?\.allowed\(\) === true/);
-  assert.match(pagarJs, /const adsAllowed = !ehReceitas\(b\.produto\) \|\| b\.metaConsentimento === true/);
-  assert.match(pedidoJs, /!ehReceitas\(reg\.produto\) \|\| reg\.metaConsentimento === true/);
+  assert.match(checkoutJs, /metaAdsAllowed: window\.PulsoConsent\?\.allowed\(\) === true/);
+  assert.match(pagarJs, /const adsAllowed = !ehReceitas\(b\.produto\) \|\| \(b\.metaAdsAllowed\?\?b\.metaConsentimento\) === true/);
+  assert.match(pedidoJs, /!ehReceitas\(reg\.produto\) \|\| \(reg\.metaAdsAllowed\?\?reg\.metaConsentimento\) === true/);
   assert.match(html, /id="rec-wa-optin"/);
   assert.doesNotMatch(html, /id="rec-wa-optin"[^>]*checked/);
 });
@@ -75,7 +76,7 @@ test('privacidade: CAPI das receitas não envia evento sem autorização', async
   } finally { globalThis.fetch = old; }
 });
 
-test('integração simulada: Resend agenda 3 emails e QStash agenda 1 WhatsApp autorizado em 60min', async () => {
+test('integração simulada: Resend agenda 3 emails e QStash agenda 1 WhatsApp autorizado em 30 min', async () => {
   const envKeys = ['RECUPERACAO_RECEITAS','RECUPERACAO_WHATSAPP_RECEITAS','RECUPERACAO_DESCONTO_SECRET','KV_REST_API_URL','KV_REST_API_TOKEN','QSTASH_TOKEN','RESEND_API_KEY','CHECKOUT_URL'];
   const env = keep(envKeys), originalFetch = globalThis.fetch;
   const kv = new Map(), emails = [], fila = [], cancelados = [];
@@ -121,7 +122,7 @@ test('integração simulada: Resend agenda 3 emails e QStash agenda 1 WhatsApp a
     assert.deepEqual(emails.map(e => Math.round((Date.parse(e.scheduled_at) - Date.now())/60000)), [30, 360, 1440]);
     assert.match(emails[2].subject, /15%/);
     assert.equal(fila.length, 1);
-    assert.equal(fila[0].headers['Upstash-Delay'], '3600s');
+    assert.equal(fila[0].headers['Upstash-Delay'], '1800s');
     assert.equal(fila[0].body, '');
     assert.match(fila[0].url, /\/recuperacao$/);
     await agendarRecuperacao(reg, 'pix', '', 'ORD01PULSOTESTEB000002');
@@ -192,7 +193,7 @@ test('recuperação Pulso: e-mails com diferentes abordagens, link correto e val
   const old = keep(['RECUPERACAO_DESCONTO_SECRET']);
   try {
     process.env.RECUPERACAO_DESCONTO_SECRET = 'segredo-local-de-teste-nao-produção';
-    const agora = Date.now(); // O cupom precisa estar válido no momento da execução.
+    const agora = Date.now();
     const reg = { produto:'receitas_premium', nome:'Ana Teste', email:'ana@exemplo.com', metodo:'pix', valor:'29.90' };
     const cupom = gerarCupomReceitas(reg.produto, reg.email, agora);
     const antes = prepararRecuperacaoReceitas(reg, 'rec30');
@@ -237,8 +238,8 @@ test('recuperação WhatsApp: cartão recusado recebe 1 aviso; compra aprovada r
   const idRecusado = 'ORD01PULSOTESTEREC000001', idAprovado = 'ORD01PULSOTESTEAPP000002';
   const reg = { produto:'receitas_essencial',email:'cartao@example.com',nome:'Ana',
     whatsapp:'5521999999999',whatsappRecuperacaoAutorizado:true,metodo:'card' };
-  kv.set('chk_order:'+idRecusado, JSON.stringify(reg));
-  kv.set('chk_order:'+idAprovado, JSON.stringify({...reg,email:'outra@example.com'}));
+  kv.set('pulso:dev:chk_order:'+idRecusado, JSON.stringify(reg));
+  kv.set('pulso:dev:chk_order:'+idAprovado, JSON.stringify({...reg,email:'outra@example.com'}));
   const enviados = [];
   const ok = body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stringify(body)});
   try {
@@ -439,19 +440,12 @@ test('WhatsApp anuncia anexos reais e links de e-mail, com URL autenticada termi
     assert.match(homologacao, /Luiz Miranda/);
     assert.doesNotMatch(homologacao, /Pagamento confirmado/);
     assert.doesNotMatch(premium, /\/api\/baixar-receitas\?t=/);
-    const url = new URL(urlDocumentoWhatsApp(pedido, 'receitas150'));
-    assert.equal(url.hostname, 'pagamento.exemplo.com.br');
-    assert.match(url.pathname, /\/arquivo\/[^/]+\/150-almocos-fitness\.pdf$/);
-    const token = url.pathname.split('/')[2];
-    assert.deepEqual(decodificarToken(token), { id: pedido, slug: 'receitas150' });
-    assert.equal(url.search, '');
-    assert.equal(urlDocumentoWhatsApp(pedido, 'outro'), '');
     assert.equal(mensagemWhatsAppReceitas({ nome: 'Ana', produto: 'receitas_essencial' }, ''), '');
   } finally { restore(old); }
 });
 
 test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link de contingência', async () => {
-  const envKeys = ['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL', 'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', ...Object.values(ARQUIVOS).map((x) => x.env)];
+  const envKeys = ['RECEITAS_DOWNLOAD_SECRET', 'CHECKOUT_URL', 'EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'R2_ACCOUNT_ID', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', ...Object.values(ARQUIVOS).map((x) => x.env)];
   const oldEnv = keep(envKeys);
   const oldFetch = globalThis.fetch;
   const redis = new Map();
@@ -465,6 +459,7 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
       CHECKOUT_URL: 'https://pagamento.exemplo.com.br',
       EVOLUTION_API_URL: 'https://evolution.exemplo.com.br',
       EVOLUTION_API_KEY: 'chave-de-teste', EVOLUTION_INSTANCE: 'pulso',
+      R2_ACCOUNT_ID: 'a'.repeat(32), R2_BUCKET: 'fixture', R2_ACCESS_KEY_ID: 'fixture', R2_SECRET_ACCESS_KEY: 'fixture',
       KV_REST_API_URL: 'https://redis.exemplo.com.br', KV_REST_API_TOKEN: 'redis-de-teste',
     });
     for (const [slug, obj] of Object.entries(ARQUIVOS)) process.env[obj.env] = `${slug}.pdf`;
@@ -489,7 +484,7 @@ test('Evolution envia os PDFs como documentos, reenvia só falhas e oferece link
     assert.equal(primeira.enviado, false);
     assert.equal(chamadas.filter((x) => x.rota === 'media').length, 12);
     assert.deepEqual(pausas, Array(11).fill(7000)); // Apenas entre os 12 anexos tentados.
-    assert.ok(chamadas.filter((x) => x.rota === 'media').every((x) => x.mediatype === 'document' && x.mimetype === 'application/pdf' && x.media.endsWith('.pdf')));
+    assert.ok(chamadas.filter((x) => x.rota === 'media').every((x) => x.mediatype === 'document' && x.mimetype === 'application/pdf' && new URL(x.media).pathname.endsWith('.pdf') && new URL(x.media).hostname.endsWith('.r2.cloudflarestorage.com') && new URL(x.media).searchParams.has('X-Amz-Signature')));
     assert.ok(chamadas.some((x) => x.rota === 'text' && x.text.includes('não puderam ser anexados')));
     const segunda = await enviarWhatsAppReceitas(reg, pedido, { aguardar });
     assert.equal(segunda.enviado, true);
@@ -567,6 +562,10 @@ test('R2 assina URL apenas temporária e para arquivo previsto no catálogo', ()
     assert.equal(url.searchParams.get('X-Amz-Expires'), '600');
     assert.equal(url.searchParams.get('X-Amz-Date'), '20261129T200000Z');
     assert.match(url.searchParams.get('X-Amz-Signature'), /^[a-f\d]{64}$/);
+    const download = new URL(assinarUrlR2('receitas150', new Date('2026-11-29T20:00:00Z'), { download: true }));
+    assert.match(download.searchParams.get('response-content-disposition'), /^attachment; filename="/);
+    assert.equal(download.searchParams.get('response-content-type'), 'application/pdf');
+    assert.notEqual(download.searchParams.get('X-Amz-Signature'), url.searchParams.get('X-Amz-Signature'));
     assert.throws(() => assinarUrlR2('outro'), /Arquivo desconhecido/);
   } finally { restore(old); }
 });
